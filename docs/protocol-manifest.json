@@ -1,0 +1,328 @@
+{
+  "protocol_version": 1,
+  "c2s": {
+    "auth": {
+      "interface": "AuthMessage",
+      "fields": {
+        "type": "\"auth\"",
+        "role": "\"host\" | \"player\"",
+        "host_token": "string | null",
+        "player_token": "string | null"
+      }
+    },
+    "create_character": {
+      "interface": "CreateCharacterMessage",
+      "fields": {
+        "type": "\"create_character\"",
+        "name": "string",
+        "race": "string",
+        "char_class": "string",
+        "stats": "AbilityScores",
+        "backstory": "string",
+        "sprite_id": "string | null",
+        "portrait_id": "string | null"
+      }
+    },
+    "start_campaign": {
+      "interface": "StartCampaignMessage",
+      "fields": {
+        "type": "\"start_campaign\"",
+        "theme_prompt": "string | null",
+        "lore_pack_id": "string | null"
+      }
+    },
+    "confirm_action": {
+      "interface": "ConfirmActionMessage",
+      "fields": {
+        "type": "\"confirm_action\"",
+        "move_to": "Point | null",
+        "target_kind": "string | null",
+        "target_id": "string | null",
+        "quick_action": "string | null",
+        "text": "string | null",
+        "is_whisper": "boolean"
+      }
+    },
+    "submit_dice_roll": {
+      "interface": "SubmitDiceRollMessage",
+      "fields": {
+        "type": "\"submit_dice_roll\"",
+        "check_id": "string"
+      }
+    },
+    "narration_playback_done": {
+      "interface": "NarrationPlaybackDoneMessage",
+      "fields": {
+        "type": "\"narration_playback_done\"",
+        "turn_number": "number"
+      }
+    },
+    "host_director_note": {
+      "interface": "HostDirectorNoteMessage",
+      "fields": {
+        "type": "\"host_director_note\"",
+        "note": "string"
+      }
+    },
+    "host_override": {
+      "interface": "HostOverrideMessage",
+      "fields": {
+        "type": "\"host_override\"",
+        "action": "\"force_end_input\" | \"pause\" | \"rewind_last_turn\" | \"regenerate_last_turn\" | \"trigger_long_rest\""
+      }
+    }
+  },
+  "s2c": {
+    "auth_result": {
+      "interface": "AuthResultMessage",
+      "fields": {
+        "type": "\"auth_result\"",
+        "ok": "boolean",
+        "role": "\"host\" | \"player\" | null",
+        "error": "\"unknown_room\" | \"invalid_token\" | \"role_mismatch\" | \"timeout\" | \"internal\" | null",
+        "character_id": "string | null",
+        "player_token": "string | null"
+      }
+    },
+    "state_snapshot": {
+      "interface": "StateSnapshotMessage",
+      "fields": {
+        "type": "\"state_snapshot\"",
+        "campaign": "CampaignPublicState",
+        "location": "ActiveLocation | null",
+        "grid": "GridSnapshot | null",
+        "party": "PartyMemberHUD[]",
+        "quests": "QuestPublic[]",
+        "world_clocks": "WorldClockPublic[]"
+      }
+    },
+    "grid_update": {
+      "interface": "GridUpdateMessage",
+      "fields": {
+        "type": "\"grid_update\"",
+        "turn_number": "number",
+        "token_moves": "TokenMove[]",
+        "revealed_tiles": "Point[]",
+        "interactables_updated": "InteractableUpdate[]",
+        "reachable_tiles": "Point[]"
+      }
+    },
+    "phase_changed": {
+      "interface": "PhaseChangedMessage",
+      "fields": {
+        "type": "\"phase_changed\"",
+        "phase": "\"LOBBY\" | \"WORLD_GEN\" | \"NARRATING\" | \"COLLECTING_ACTIONS\" | \"ADJUDICATING\" | \"ROLLING_DICE\" | \"RESOLVING\"",
+        "turn_number": "number",
+        "timer_seconds": "number | null"
+      }
+    },
+    "player_ready": {
+      "interface": "PlayerReadyMessage",
+      "fields": {
+        "type": "\"player_ready\"",
+        "character_id": "string",
+        "character_name": "string",
+        "planned_move": "Point | null",
+        "ready_count": "number",
+        "total_count": "number"
+      }
+    },
+    "dice_prompt": {
+      "interface": "DicePromptMessage",
+      "fields": {
+        "type": "\"dice_prompt\"",
+        "checks": "DiceCheck[]"
+      }
+    },
+    "dice_result": {
+      "interface": "DiceResultMessage",
+      "fields": {
+        "type": "\"dice_result\"",
+        "check_id": "string",
+        "character_id": "string",
+        "natural_roll": "number",
+        "modifier": "number",
+        "total": "number",
+        "dc": "number",
+        "outcome": "\"critical_success\" | \"success\" | \"failure\" | \"critical_failure\""
+      }
+    },
+    "narration_text_chunk": {
+      "interface": "NarrationTextChunkMessage",
+      "fields": {
+        "type": "\"narration_text_chunk\"",
+        "turn_number": "number",
+        "speaker": "string",
+        "portrait_id": "string | null",
+        "text_delta": "string"
+      }
+    },
+    "state_delta_applied": {
+      "interface": "StateDeltaAppliedMessage",
+      "fields": {
+        "type": "\"state_delta_applied\"",
+        "badges": "DeltaBadge[]"
+      }
+    }
+  },
+  "enums": {
+    "GamePhase": "\"LOBBY\" | \"WORLD_GEN\" | \"NARRATING\" | \"COLLECTING_ACTIONS\" | \"ADJUDICATING\" | \"ROLLING_DICE\" | \"RESOLVING\"",
+    "TimeOfDay": "\"morning\" | \"afternoon\" | \"dusk\" | \"midnight\"",
+    "Weather": "\"clear\" | \"rain\" | \"fog\" | \"storm\" | \"snow\"",
+    "QuestStatus": "\"available\" | \"active\" | \"completed\" | \"failed\"",
+    "DiceOutcome": "\"critical_success\" | \"success\" | \"failure\" | \"critical_failure\"",
+    "HostOverrideAction": "\"force_end_input\" | \"pause\" | \"rewind_last_turn\" | \"regenerate_last_turn\" | \"trigger_long_rest\"",
+    "AuthRole": "\"host\" | \"player\"",
+    "AuthErrorCode": "\"unknown_room\" | \"invalid_token\" | \"role_mismatch\" | \"timeout\" | \"internal\""
+  },
+  "shared": {
+    "Point": {
+      "fields": {
+        "x": "number",
+        "y": "number"
+      }
+    },
+    "AbilityScores": {
+      "fields": {
+        "str": "number",
+        "dex": "number",
+        "con": "number",
+        "int": "number",
+        "wis": "number",
+        "cha": "number"
+      }
+    },
+    "CampaignPublicState": {
+      "fields": {
+        "room_code": "string",
+        "title": "string",
+        "setting_summary": "string",
+        "tone": "string",
+        "world_day": "number",
+        "time_of_day": "\"morning\" | \"afternoon\" | \"dusk\" | \"midnight\"",
+        "weather": "\"clear\" | \"rain\" | \"fog\" | \"storm\" | \"snow\"",
+        "phase": "\"LOBBY\" | \"WORLD_GEN\" | \"NARRATING\" | \"COLLECTING_ACTIONS\" | \"ADJUDICATING\" | \"ROLLING_DICE\" | \"RESOLVING\"",
+        "turn_number": "number"
+      }
+    },
+    "ActiveLocation": {
+      "fields": {
+        "location_id": "string",
+        "name": "string",
+        "biome": "string",
+        "mood": "string",
+        "backdrop_id": "string"
+      }
+    },
+    "GridTile": {
+      "fields": {
+        "x": "number",
+        "y": "number",
+        "walkable": "boolean",
+        "revealed": "boolean"
+      }
+    },
+    "GridEntityPublic": {
+      "fields": {
+        "entity_id": "string",
+        "name": "string",
+        "kind": "\"enemy\" | \"npc\"",
+        "x": "number",
+        "y": "number",
+        "hp_current": "number",
+        "hp_max": "number",
+        "sprite_id": "string",
+        "is_hostile": "boolean",
+        "is_alive": "boolean",
+        "is_hidden": "boolean"
+      }
+    },
+    "InteractablePublic": {
+      "fields": {
+        "interactable_id": "string",
+        "name": "string",
+        "state": "string",
+        "x": "number",
+        "y": "number"
+      }
+    },
+    "GridSnapshot": {
+      "fields": {
+        "tiles": "GridTile[]",
+        "entities": "GridEntityPublic[]",
+        "interactables": "InteractablePublic[]"
+      }
+    },
+    "PartyMemberHUD": {
+      "fields": {
+        "character_id": "string",
+        "name": "string",
+        "player_name": "string",
+        "race": "string",
+        "char_class": "string",
+        "level": "number",
+        "hp_current": "number",
+        "hp_max": "number",
+        "armor_class": "number",
+        "pos_x": "number",
+        "pos_y": "number",
+        "stats": "AbilityScores",
+        "token_color": "string",
+        "sprite_id": "string",
+        "portrait_id": "string",
+        "conditions": "string[]",
+        "is_alive": "boolean"
+      }
+    },
+    "QuestPublic": {
+      "fields": {
+        "quest_id": "string",
+        "title": "string",
+        "quest_type": "\"main\" | \"side\"",
+        "status": "\"available\" | \"active\" | \"completed\" | \"failed\"",
+        "current_stage_id": "string | null"
+      }
+    },
+    "WorldClockPublic": {
+      "fields": {
+        "clock_id": "string",
+        "name": "string",
+        "segments_filled": "number",
+        "segments_total": "number",
+        "is_triggered": "boolean"
+      }
+    },
+    "DiceCheck": {
+      "fields": {
+        "check_id": "string",
+        "character_id": "string",
+        "skill": "string",
+        "dc": "number",
+        "reason": "string",
+        "modifier": "number"
+      }
+    },
+    "TokenMove": {
+      "fields": {
+        "entity_id": "string",
+        "path": "Point[]"
+      }
+    },
+    "InteractableUpdate": {
+      "fields": {
+        "interactable_id": "string",
+        "new_state": "string"
+      }
+    },
+    "DeltaBadge": {
+      "fields": {
+        "label": "string",
+        "target_x": "number",
+        "target_y": "number",
+        "source_x": "number | null",
+        "source_y": "number | null",
+        "vfx": "string | null"
+      }
+    }
+  }
+}
