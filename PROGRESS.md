@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-11 (V0.1 + V0.3 + V0.4 done; V0.2 contract freeze dispatching)._
+_Last updated: 2026-12-11 (V0.1–V0.4 done — P0 wave complete; V0.2 contract freeze landed)._
 
 ## v1 scope (MVP cut — REVIEW.md §4bis / §2c Q8)
 
@@ -20,7 +20,7 @@ v1 = **M1–M5 + text-only mobile grid (M8-lite)**:
 | Wave | ID | Task | Gate | Status |
 |------|----|------|------|--------|
 | P0 | V0.1 | `git init` + monorepo scaffold (backend/frontend/scripts/content_packs) | builds pass; initial commit | ✅ done (2026-12-11) |
-| P0 | V0.2 | Contract freeze: `ws/protocol.py` + `ai/schemas.py` + `frontend/types/protocol.ts` + parity test | parity test green | 🚧 in progress |
+| P0 | V0.2 | Contract freeze: `ws/protocol.py` + `ai/schemas.py` + `frontend/types/protocol.ts` + parity test | parity test green | ✅ done (2026-12-11) — frozen wire: 8 C2S + 9 S2C messages + 15 shared models + 8 enum aliases (`backend/app/ws/protocol.py`, `extra="ignore"` except `StateSnapshotMessage` `extra="forbid"`); parity mechanism: committed `docs/protocol-manifest.json` (regenerated from the registries) + regex-parsed TS mirror (`frontend/src/types/protocol.ts`) compared in `test_protocol_parity.py` — backend drift fails the manifest-freshness test, TS drift fails the field/enum/member tests; `ai/schemas.py` = server-only LLM contracts (ability/skill normalizers, 10 mutations, adjudication, worldgen 0A/0B/0C); snapshot whitelist builder emits `grid=null` pre-`WORLD_GEN` and structurally cannot carry `gm_secret_plot` |
 | P0 | V0.3 | Rewrite the 4 agents (`~/.pi/agent/agents/`) into task definitions | defs committed | ✅ done (2026-12-11) — live defs at `~/.pi/agent/agents/`: architect `1e3e76762344`, backend-worker `84028ac413af`, frontend-worker `c30a59aa5635`, tester `986287f8f6ae` (sha256 prefixes) |
 | P0 | V0.4 | Strata probes (`/health` `/slots` `/status`, streaming, JSON mode, thinking) → `docs/strata-capabilities.md` | probe report | ✅ done (2026-12-11, commit `bb3813c`) — key: `reasoning_effort:"none"` = thinking off; `thinking_budget_tokens` int-only (0 = no cap); JSON mode grammar-enforced (502 on truncation); queuing not 503 under contention |
 | P1 | V1 ∥ V2 | M1 schemas/repos/rules/clocks ∥ M2 grid/BFS/FoW/digest | `test_rules.py` ∥ `test_grid.py` | ⏳ pending (needs V0.1, V0.2) |
