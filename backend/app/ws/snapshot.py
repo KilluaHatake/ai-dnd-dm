@@ -70,38 +70,42 @@ def build_state_snapshot(
             backdrop_id=location["backdrop_id"],
         )
 
-    grid_public = GridSnapshot(
-        tiles=[
-            GridTile(x=t["x"], y=t["y"], walkable=t["walkable"], revealed=t["revealed"])
-            for t in grid_tiles
-        ],
-        entities=[
-            GridEntityPublic(
-                entity_id=e["entity_id"],
-                name=e["name"],
-                kind=e["kind"],
-                x=e["x"],
-                y=e["y"],
-                hp_current=e["hp_current"],
-                hp_max=e["hp_max"],
-                sprite_id=e["sprite_id"],
-                is_hostile=e["is_hostile"],
-                is_alive=e["is_alive"],
-                is_hidden=e["is_hidden"],
-            )
-            for e in grid_entities
-        ],
-        interactables=[
-            InteractablePublic(
-                interactable_id=i["interactable_id"],
-                name=i["name"],
-                state=i["state"],
-                x=i["x"],
-                y=i["y"],
-            )
-            for i in interactables
-        ],
-    )
+    # Pre-WORLD_GEN: no grid rows at all -> grid is null on the wire (design: the
+    # snapshot must stay constructible before worldgen produced anything).
+    grid_public: GridSnapshot | None = None
+    if grid_tiles or grid_entities or interactables:
+        grid_public = GridSnapshot(
+            tiles=[
+                GridTile(x=t["x"], y=t["y"], walkable=t["walkable"], revealed=t["revealed"])
+                for t in grid_tiles
+            ],
+            entities=[
+                GridEntityPublic(
+                    entity_id=e["entity_id"],
+                    name=e["name"],
+                    kind=e["kind"],
+                    x=e["x"],
+                    y=e["y"],
+                    hp_current=e["hp_current"],
+                    hp_max=e["hp_max"],
+                    sprite_id=e["sprite_id"],
+                    is_hostile=e["is_hostile"],
+                    is_alive=e["is_alive"],
+                    is_hidden=e["is_hidden"],
+                )
+                for e in grid_entities
+            ],
+            interactables=[
+                InteractablePublic(
+                    interactable_id=i["interactable_id"],
+                    name=i["name"],
+                    state=i["state"],
+                    x=i["x"],
+                    y=i["y"],
+                )
+                for i in interactables
+            ],
+        )
 
     party = [
         PartyMemberHUD(
