@@ -1,0 +1,54 @@
+>>> Round 1: GM opens the scene (single request)
+
+=== [GM] (3.6s, 179 tok) ===
+The seal cracks with a sigh of stale air, and cold spills over your hands smelling of wet chalk and old smoke.
+
+Your torchlight barely reaches the chamber's edges. A broken altar lies split down the middle, its stone lip scorched black. Above a wide pit hangs the bell — black iron, taller than a man, not a speck of dust on it.
+
+Fresh footprints in the dust lead from the door to the altar's edge. Then they stop.
+
+Something scrapes far below in the pit. A slow, deliberate dragging, like a rope drawn across stone.
+
+Sylvie's footprints and someone else's — both new — press into the dust near the bell rope.
+
+Do you enter, speak out, or ready weapons?
+
+>>> Round 2: BOTH players act SIMULTANEOUSLY (2 parallel requests)
+Traceback (most recent call last):
+  File "/home/killua/ai-dnd-dm/demos/demo_game.py", line 175, in <module>
+    main()
+    ~~~~^^
+  File "/home/killua/ai-dnd-dm/demos/demo_game.py", line 125, in main
+    ra, dta, tokA = fa.result()
+                    ~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 454, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/concurrent/futures/_base.py", line 396, in __get_result
+    raise self._exception
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 86, in run
+    result = ctx.run(self.task)
+  File "/usr/lib/python3.14/concurrent/futures/thread.py", line 73, in run
+    return fn(*args, **kwargs)
+  File "/home/killua/ai-dnd-dm/demos/demo_game.py", line 51, in ask
+    content, dt, tokens, finish = _ask_once(system, user, max_tokens, temperature)
+                                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/killua/ai-dnd-dm/demos/demo_game.py", line 76, in _ask_once
+    with urllib.request.urlopen(req, timeout=600) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/usr/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/usr/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/usr/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable

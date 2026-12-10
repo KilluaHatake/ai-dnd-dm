@@ -1,0 +1,23 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Python (backend venv is created by uv; system python is untouched)
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Runtime data & TLS certs (dirs kept in-repo via .gitkeep; contents ignored)
+data/*
+!data/.gitkeep
+certs/*
+!certs/.gitkeep
+
+# Databases (runtime storage under data/)
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets & logs
+.env
+*.log

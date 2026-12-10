@@ -1,0 +1,39 @@
+# PROGRESS
+
+_Last updated: 2026-12-11 (V0.1 scaffold)._
+
+## v1 scope (MVP cut — REVIEW.md §4bis / §2c Q8)
+
+v1 = **M1–M5 + text-only mobile grid (M8-lite)**:
+
+- **M1** — schemas + repositories (snapshot/rollback) + rules + clocks
+- **M2** — grid generation / BFS pathing / FoW / trap interruption / Spatial Digest
+- **M3** — content packs: Open5e API primary + local dnd5e-srd corpus fallback (Q2=c), oracles, lorebook parser, module ingest, retriever (SearXNG optional, Q9)
+- **M4** — WS hub + turn state machine + time machine (rewind) + director notes + long rest
+- **M5** — LLM client (slot-aware queue, max_tokens doubling-retry, strict-JSON repair) + prompts + session-zero worldgen
+- **M8-lite** — `manifest.json` + sample placeholder SVG set (Q5) + assetLoader fallback + `useGameSocket` (mock feed) + Landing + text-first Host view + mobile PlayerScreen
+
+**Out of v1 (phase-2 backlog):** M6 hybrid memory RAG, M7 voice (Q3), M8-full (PixiJS host stage, weather/VFX, sprites), M9 hardening + chronicle export, real-art swap via ComfyUI.
+
+## Wave table (REVIEW.md §4bis)
+
+| Wave | ID | Task | Gate | Status |
+|------|----|------|------|--------|
+| P0 | V0.1 | `git init` + monorepo scaffold (backend/frontend/scripts/content_packs) | builds pass; initial commit | ✅ done (2026-12-11) |
+| P0 | V0.2 | Contract freeze: `ws/protocol.py` + `ai/schemas.py` + `frontend/types/protocol.ts` + parity test | parity test green | 🚧 in progress |
+| P0 | V0.3 | Rewrite the 4 agents (`~/.pi/agent/agents/`) into task definitions | defs committed | ⏳ pending |
+| P0 | V0.4 | Strata probes (`/health` `/slots` `/status`, streaming, JSON mode, thinking) → `docs/strata-capabilities.md` | probe report | 🚧 in progress |
+| P1 | V1 ∥ V2 | M1 schemas/repos/rules/clocks ∥ M2 grid/BFS/FoW/digest | `test_rules.py` ∥ `test_grid.py` | ⏳ pending (needs V0.1, V0.2) |
+| P2 | V3 ∥ V4 | M3 content packs ∥ M8-lite foundation (manifest + SVGs + socket mock) | `test_content_packs.py` + populated content.db ∥ Vite build + Playwright smoke | ⏳ pending |
+| P3 | V5 ∥ V6 | M4 ws hub/state machine/time machine ∥ M8-lite screens vs mock feed | `test_state_machine.py` ∥ Playwright flow test | ⏳ pending |
+| P4 | V7 ∥ V6b | M5 LLM client + worldgen (live strata) ∥ frontend polish | live campaign-gen proof ∥ Playwright | ⏳ pending |
+| P5 | V8 | M8-lite integration: mkcert certs + HTTPS serve + 2-phone LAN test | 2-phone join/move/d20/rewind flow | ⏳ pending |
+| P6 | V9 | v1 acceptance: slot-aware orchestrator proof vs game server; phase-2 backlog | proof artifact; backlog committed | ⏳ pending |
+
+Dependency summary: V0.1 → {V1,V2,V3,V4}; V0.2 → all; V1+V2 → V5 → V7; V3 → V7; V4 → V6 → V8; V7 → V8; all → V9. Waves P1–P4 run two tasks each (concurrency 2).
+
+## Pointers
+
+- [`HANDOFF.md`](HANDOFF.md) — session handoff context (project facts, agent setup)
+- [`REVIEW.md`](REVIEW.md) — review findings; §2c = user answers; §4bis = authoritative build order
+- [`docs/local_ai_dnd_architecture_plan.md`](docs/local_ai_dnd_architecture_plan.md) — architecture (schemas §4, grid §6, content §7, protocol §8, AI contracts §9)

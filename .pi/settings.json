@@ -1,0 +1,25 @@
+{
+  "skills": [
+    "~/.agents/skills/dnd5e-srd",
+    "~/.agents/skills/brainstorming",
+    "~/.agents/skills/concise-planning",
+    "~/.agents/skills/find-skills",
+    "~/.agents/skills/skill-token-optimizer",
+    "~/.agents/skills/test-driven-development",
+    "~/.agents/skills/systematic-debugging",
+    "~/.agents/skills/lint-and-validate",
+    "~/.agents/skills/deslop",
+    "~/.agents/skills/commit",
+    "~/.agents/skills/linux-troubleshooting",
+    "~/.agents/skills/fastapi",
+    "~/.agents/skills/python-design-patterns",
+    "~/.agents/skills/database-architect",
+    "~/.agents/skills/auth-implementation-patterns",
+    "~/.agents/skills/vite",
+    "~/.agents/skills/frontend-design",
+    "~/.agents/skills/react-testing",
+    "~/.agents/skills/vercel-react-best-practices",
+    "~/.agents/skills/playwright-best-practices",
+    "~/.agents/skills/playwright-cli"
+  ]
+}
