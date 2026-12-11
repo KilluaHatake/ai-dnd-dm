@@ -227,7 +227,15 @@ async def _neutralize_hazards(env: Env) -> None:
 
 
 async def _pick_move_target(env: Env, character_id: str) -> tuple[int, int]:
-    """A reachable tile 1–2 steps from the character (post-neutralization)."""
+    """A reachable tile 1–2 steps from the character (post-neutralization).
+
+    Occupancy matches the engine's resolution model: ``resolve_player_movement``
+    pre-claims EVERY order's start tile (its ``claimed`` set), so a target
+    equal to another LIVING character's spawn is rejected ``rejected_occupied``
+    at resolution. Excluding party tiles keeps the pick committable on any
+    layout — root cause of the V7 (1,4)-vs-(1,3) flake (the secrets-backed
+    worldgen seed made the collision layout-dependent).
+    """
     loc = await _location_row(env)
     char = await repos.get_character(env.conn, character_id)
     grid = await env.machine._load_grid(loc)  # white-box: same loader the machine uses
@@ -235,7 +243,10 @@ async def _pick_move_target(env: Env, character_id: str) -> tuple[int, int]:
         grid, (char["pos_x"], char["pos_y"]), char["move_range"]
     )
     start = (char["pos_x"], char["pos_y"])
-    occupied = grid.living_entity_tiles()
+    party = await env.machine._living_characters()
+    occupied = grid.living_entity_tiles() | (
+        {(int(c["pos_x"]), int(c["pos_y"])) for c in party} - {start}
+    )
     candidates = sorted(p for p in reachable if p != start and p not in occupied)
     assert candidates, "grid must offer at least one free move"
     return candidates[0]
@@ -460,6 +471,34 @@ async def test_full_turn_cycle_two_players(tmp_path):
 
     # Snapshot re-emitted after the turn (reconnect catch-up path).
     assert env.sink.snapshot_calls >= 2
+
+
+@pytest.mark.asyncio
+async def test_move_target_picker_respects_party_claims(tmp_path):
+    """V9 flake root-cause guard (V7 flag): the picker must exclude party
+    spawn tiles, because ``resolve_player_movement`` pre-claims every order's
+    start tile and rejects a destination landed on there. Pre-fix, a target
+    equal to char2's spawn was rejected ``rejected_occupied`` → char1 stuck at
+    spawn (the intermittent (1,4)-vs-(1,3) failure; layout-dependent because
+    the worldgen seed is secrets-backed)."""
+    env = await _make_env(tmp_path)
+    await _worldgen(env)
+    await _neutralize_hazards(env)
+
+    first = await _pick_move_target(env, env.char1)
+    # Force the collision layout: park char2 exactly on the tile the picker
+    # would choose (walkable + reachable by construction).
+    await repos.update_character_position(env.conn, env.char2, first[0], first[1])
+
+    target = await _pick_move_target(env, env.char1)
+    assert target != first, "picker must avoid party-claimed tiles"
+
+    # The turn then commits: char1 walks to the new pick; char2 held.
+    env.llm._adjudications = [_script_no_checks([])]
+    await _confirm(env, env.char1, move_to=target)
+    await _confirm(env, env.char2)
+    char1_after = await repos.get_character(env.conn, env.char1)
+    assert (char1_after["pos_x"], char1_after["pos_y"]) == target
 
 
 @pytest.mark.asyncio
