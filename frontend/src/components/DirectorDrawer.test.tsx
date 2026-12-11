@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DirectorDrawer } from "./DirectorDrawer";
 import { createHostScopedPlotFixture } from "../lib/hostScoped";
-import type { HostOverrideAction, WorldClockPublic } from "../types/protocol";
+import type { GamePhase, HostOverrideAction, WorldClockPublic } from "../types/protocol";
 
 const CLOCKS: WorldClockPublic[] = [
   { clock_id: "clk_ritual", name: "Ritual beneath the well", segments_filled: 2, segments_total: 6, is_triggered: false },
@@ -17,6 +17,9 @@ function renderDrawer(overrides: {
   plot?: ReturnType<typeof createHostScopedPlotFixture> | null;
   clocks?: WorldClockPublic[];
   sentNote?: string | null;
+  phase?: GamePhase | null;
+  turnNumber?: number;
+  onStartCampaign?: (themePrompt: string) => void;
 } = {}) {
   const onOverride = vi.fn<(action: HostOverrideAction) => void>();
   const onNote = vi.fn<(note: string) => void>();
@@ -27,10 +30,64 @@ function renderDrawer(overrides: {
       plot={overrides.plot === undefined ? createHostScopedPlotFixture("DEMO01") : overrides.plot}
       clocks={overrides.clocks ?? CLOCKS}
       sentNote={overrides.sentNote ?? null}
+      phase={overrides.phase}
+      turnNumber={overrides.turnNumber}
+      onStartCampaign={overrides.onStartCampaign}
     />,
   );
   return { onOverride, onNote };
 }
+
+describe("DirectorDrawer — V6b start_campaign + override gating", () => {
+  it("renders the start-campaign section in LOBBY and emits the frozen frame", () => {
+    const onStartCampaign = vi.fn<(theme: string) => void>();
+    renderDrawer({ phase: "LOBBY", turnNumber: 0, onStartCampaign });
+    fireEvent.change(screen.getByTestId("theme-input"), { target: { value: "  a drowned kingdom  " } });
+    fireEvent.click(screen.getByTestId("start-campaign"));
+    expect(onStartCampaign).toHaveBeenCalledWith("a drowned kingdom"); // trimmed
+  });
+
+  it("empty theme prompt sends the empty string (GameScreen maps it to null)", () => {
+    const onStartCampaign = vi.fn<(theme: string) => void>();
+    renderDrawer({ phase: "LOBBY", onStartCampaign });
+    fireEvent.click(screen.getByTestId("start-campaign"));
+    expect(onStartCampaign).toHaveBeenCalledWith("");
+  });
+
+  it("hides the start section outside LOBBY (or without the handler)", () => {
+    renderDrawer({ phase: "COLLECTING_ACTIONS", turnNumber: 1, onStartCampaign: vi.fn() });
+    expect(screen.queryByTestId("start-campaign-section")).toBeNull();
+    renderDrawer({ phase: "LOBBY" }); // no handler → no section
+    expect(screen.queryByTestId("start-campaign-section")).toBeNull();
+  });
+
+  it("time machine gates on a resolved turn (receipt must exist)", () => {
+    renderDrawer({ phase: "COLLECTING_ACTIONS", turnNumber: 0 });
+    expect((screen.getByTestId("override-rewind") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("override-regenerate") as HTMLButtonElement).disabled).toBe(true);
+    // long rest is idle-gated, not turn-gated — still available in collection
+    expect((screen.getByTestId("override-long-rest") as HTMLButtonElement).disabled).toBe(false);
+
+    renderDrawer({ phase: "COLLECTING_ACTIONS", turnNumber: 1 });
+    // re-render: query fresh
+    const buttons = screen.getAllByTestId("override-rewind");
+    expect((buttons[buttons.length - 1] as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("long rest gates on the idle phases only", () => {
+    renderDrawer({ phase: "ROLLING_DICE", turnNumber: 2 });
+    const buttons = screen.getAllByTestId("override-long-rest");
+    expect((buttons[buttons.length - 1] as HTMLButtonElement).disabled).toBe(true);
+    expect(buttons[buttons.length - 1].getAttribute("title")).toMatch(/idle/i);
+  });
+
+  it("undefined phase/turn (mock renders) keep every override live", () => {
+    renderDrawer({});
+    for (const id of ["override-rewind", "override-regenerate", "override-long-rest"]) {
+      expect((screen.getByTestId(id) as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
+});
 
 describe("DirectorDrawer", () => {
   it("keeps the drawer shell (V4 contract: testid + summary label)", () => {

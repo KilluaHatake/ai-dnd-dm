@@ -152,7 +152,16 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
   const [selectedTile, setSelectedTile] = useState<Point | null>(null);
   const [lockedInTurn, setLockedInTurn] = useState<number | null>(null);
 
-  const handleTileTap = useCallback((point: Point) => setSelectedTile(point), []);
+  const handleTileTap = useCallback(
+    (point: Point) => {
+      // V6b scope 5: actions are locked outside the collection window — the
+      // server rejects confirm_action in any other phase (and the hub would
+      // swallow the rejection), so don't even open the sheet.
+      if (state.phase !== "COLLECTING_ACTIONS") return;
+      setSelectedTile(point);
+    },
+    [state.phase],
+  );
   const closeSheet = useCallback(() => setSelectedTile(null), []);
 
   const handleTileAction = useCallback(
@@ -197,6 +206,12 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
       send({ type: "host_director_note", note });
       setLastNote(note);
     },
+    [send],
+  );
+  // V6b scope 4/5: the frozen start_campaign frame (LOBBY → WORLD_GEN, run
+  // by the hub as a background task; phase frames cover the wait).
+  const handleStartCampaign = useCallback(
+    (themePrompt: string) => send({ type: "start_campaign", theme_prompt: themePrompt || null, lore_pack_id: null }),
     [send],
   );
 
@@ -285,6 +300,26 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
 
       <main className="mx-auto grid max-w-3xl gap-3 px-3 py-3 md:grid-cols-[minmax(0,1fr)_17rem]">
         <section className="min-w-0 space-y-3">
+          {state.phase === "WORLD_GEN" && (
+            // V6b scope 5: worldgen runs in the background — the phase
+            // indicator covers the wait until the opening narration streams.
+            <div
+              role="status"
+              data-testid="worldgen-indicator"
+              className="flex items-start gap-2 rounded-md border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-sm text-violet-200"
+            >
+              <span
+                aria-hidden
+                className="mt-0.5 h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-violet-300/30 border-t-violet-300"
+              />
+              <span>
+                Generating the world… The GM is weaving factions, locations, quests, and clocks in
+                the background. Progress streams as phase frames, then the opening narration —
+                actions unlock at COLLECTING_ACTIONS.
+              </span>
+            </div>
+          )}
+
           <NarrationLog lines={state.narration} loader={loader} />
 
           <DiceRoller
@@ -345,6 +380,9 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
               plot={hostPlot}
               clocks={state.worldClocks}
               sentNote={lastNote}
+              phase={state.phase}
+              turnNumber={state.turnNumber}
+              onStartCampaign={handleStartCampaign}
             />
           )}
           <PartyRail party={state.party} loader={loader} />

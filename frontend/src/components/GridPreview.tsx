@@ -121,6 +121,7 @@ export function GridPreview({ grid, party, reachableTiles, badges, onTileTap, se
             aria-label={tileLabel}
             data-tile-x={x}
             data-tile-y={y}
+            data-reachable={isReachable ? "true" : undefined}
             onClick={() => onTileTap({ x, y })}
             className={`${tileClasses} cursor-pointer`}
           >
@@ -129,7 +130,7 @@ export function GridPreview({ grid, party, reachableTiles, badges, onTileTap, se
         );
       } else {
         cells.push(
-          <div key={key} aria-label={tileLabel} className={tileClasses}>
+          <div key={key} aria-label={tileLabel} data-reachable={isReachable ? "true" : undefined} className={tileClasses}>
             {cellContent}
           </div>,
         );
