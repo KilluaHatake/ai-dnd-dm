@@ -24,6 +24,8 @@ shared with the orchestrator). Wire facts come from the V0.4 probe report
   ``max_tokens``. Empty content + ``finish_reason=length`` (plain mode quirk)
   or 502 ``structured_output_failed`` → double ``max_tokens``, ≤3 retries,
   cap 4096 (client policy; server ceiling is 131072). ``400`` fails fast.
+  Truncation persisting through the ladder WITH thinking on falls back to
+  ``reasoning_effort: "none"`` + repair retry (probe §4.3 prescription).
 * **Streaming narrator** (§2.4/§4.4): ``stream: true`` with effort=none —
   only ``delta.content`` arrives; ``: keep-alive`` comment lines while queued
   are skipped; usage rides the final chunk (no ``stream_options`` needed);
@@ -525,11 +527,30 @@ class StrataLLMClient(LLMClient):
     ) -> BaseModel:
         """JSON-mode generation → frozen-schema validation → ONE repair retry
         (errors fed back; trim-to-last-complete-object on parse failure).
-        Never returns unvalidated output (REVIEW R2 / seam obligations)."""
-        content = await self._complete(
-            messages, call=call, max_tokens=max_tokens, thinking=thinking,
-            json_mode=True, stream=False,
-        )
+        Truncation persisting through the doubling ladder WITH thinking on
+        falls back to ``reasoning_effort: "none"`` (probe §4.3: “fall back to
+        reasoning_effort: none + repair retry rather than raising the cap
+        further”). Never returns unvalidated output (REVIEW R2 / seam
+        obligations)."""
+        effective_thinking: ThinkingLevel = thinking
+        try:
+            content = await self._complete(
+                messages, call=call, max_tokens=max_tokens, thinking=thinking,
+                json_mode=True, stream=False,
+            )
+        except LLMGenerationError:
+            if thinking == "none":
+                raise
+            log.warning(
+                "%s: still truncating at the %d-token cap with thinking on — "
+                "falling back to effort-none (probe §4.3)",
+                call, self._max_tokens_cap,
+            )
+            effective_thinking = "none"
+            content = await self._complete(
+                messages, call=f"{call}:effort-none", max_tokens=max_tokens,
+                thinking="none", json_mode=True, stream=False,
+            )
         model, error = _validate_json(content, validator)
         if model is not None:
             return model
@@ -542,7 +563,7 @@ class StrataLLMClient(LLMClient):
         ]
         content2 = await self._complete(
             repair_messages, call=f"{call}:repair", max_tokens=max_tokens,
-            thinking=thinking, json_mode=True, stream=False,
+            thinking=effective_thinking, json_mode=True, stream=False,
         )
         model2, error2 = _validate_json(content2, validator)
         if model2 is not None:

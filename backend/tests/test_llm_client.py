@@ -336,8 +336,43 @@ async def test_doubling_ladder_caps_at_4096_then_raises() -> None:
     async with make_client(fake) as client:
         with pytest.raises(LLMGenerationError):
             await client.generate_adjudication(ADJ_CONTEXT)
-    # initial + ≤3 doublings, capped at 4096 (client policy; server ceiling 131072)
-    assert fake.chat_max_tokens == [768, 1536, 3072, 4096]
+    # Ladder: initial + ≤3 doublings, capped at 4096 (client policy; server
+    # ceiling 131072). Probe §4.3 then falls back to effort-none, which runs
+    # the ladder once more before LLMGenerationError surfaces.
+    assert fake.chat_max_tokens == [768, 1536, 3072, 4096] * 2
+    assert all("reasoning_effort" not in b for b in fake.chat_bodies[:4])
+    assert fake.chat_bodies[4]["reasoning_effort"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_effort_none_fallback_after_truncation_ladder() -> None:
+    # Probe §4.3: truncation persisting at the 4096 cap WITH thinking on →
+    # fall back to reasoning_effort "none" (never raise the cap further),
+    # then continue the normal validate/repair pipeline.
+    bundle = _fake_worldgen()
+    fake = FakeStrata(chat_responses=[
+        truncation_502(), truncation_502(),
+        chat_ok(bundle.pass_0a.model_dump_json()),
+        chat_ok(bundle.pass_0b.model_dump_json()),
+        chat_ok(bundle.pass_0c.model_dump_json()),
+    ])
+    async with make_client(fake, content_conn=None, corpus_root="/nonexistent") as client:
+        result = await client.generate_worldgen(WorldGenContext(theme_prompt="gloom"))
+    assert result.pass_0a.title == bundle.pass_0a.title
+    # 0A ladder: 2048 → 4096 (cap) → raise → effort-none fallback restarts at
+    # 2048; 0B/0C then run thinking-on again (the fallback is per-call).
+    assert fake.chat_max_tokens == [WORLDGEN_MAX_TOKENS, WORLDGEN_MAX_TOKENS * 2,
+                                    WORLDGEN_MAX_TOKENS, WORLDGEN_MAX_TOKENS,
+                                    WORLDGEN_MAX_TOKENS]
+    # Ladder attempts run thinking-on (knobs omitted); the fallback turns
+    # thinking off via reasoning_effort "none".
+    assert "reasoning_effort" not in fake.chat_bodies[0]
+    assert "reasoning_effort" not in fake.chat_bodies[1]
+    assert fake.chat_bodies[2]["reasoning_effort"] == "none"
+    assert "thinking_budget_tokens" not in fake.chat_bodies[2]
+    # 0B/0C after the fallback: thinking-on again (knobs omitted)
+    assert "reasoning_effort" not in fake.chat_bodies[3]
+    assert "reasoning_effort" not in fake.chat_bodies[4]
 
 
 @pytest.mark.asyncio
