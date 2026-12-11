@@ -12,11 +12,15 @@ fallback fixtures. DB tests run against throwaway files under ``tmp_path``.
 from __future__ import annotations
 
 import json
+import logging
+import random
+from collections import Counter
 from pathlib import Path
 
+import httpx
 import pytest
 
-from app.content import lorebook, module_ingest
+from app.content import lorebook, module_ingest, oracles
 from app.db import database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -349,3 +353,188 @@ class TestModuleIngest:
         md.write_text("# H\n\nBody text here.", encoding="utf-8")
         chunks = module_ingest.chunk_file(md)
         assert chunks and chunks[0].section_heading == "H"
+
+
+# ---------------------------------------------------------------------------
+# Datasworn oracle loader + weighted roller (plan §7)
+# ---------------------------------------------------------------------------
+
+
+class TestOracleLoader:
+    def _tables(self):
+        doc = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+        return oracles.parse_datasworn_collection(doc)
+
+    def test_parses_rows_into_weighted_entries(self):
+        tables = {t.id: t for t in self._tables()}
+        cat = tables["test/oracles/twist/catastrophe"]
+        assert cat.name == "Catastrophe"
+        assert cat.category == "Twist Oracles"
+        # weights derive from row min/max ranges
+        assert [(e.min_roll, e.max_roll, e.weight) for e in cat.entries] == [
+            (1, 50, 50),
+            (51, 80, 30),
+            (81, 100, 20),
+        ]
+        assert cat.total_weight == 100
+
+    def test_empty_table_is_dropped(self):
+        ids = {t.id for t in self._tables()}
+        assert "test/oracles/twist/hollow" not in ids
+
+    def test_load_from_dir_finds_all_collections(self, tmp_path):
+        # copy the sample into a dir alongside a second (delve-like) file
+        (tmp_path / "classic.json").write_text(SAMPLE_DATASWORNS.read_text(encoding="utf-8"), encoding="utf-8")
+        delve = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+        delve["_id"] = "test/delve"
+        (tmp_path / "delve.json").write_text(json.dumps(delve), encoding="utf-8")
+        tables = oracles.load_oracle_tables_from_dir(tmp_path)
+        assert len(tables) == 6  # 3 per file (hollow dropped)
+
+    @pytest.mark.asyncio
+    async def test_store_and_reload_roundtrip(self, tmp_path):
+        conn = await _content_conn(tmp_path)
+        try:
+            tables = self._tables()
+            n = await oracles.store_oracle_tables(conn, tables)
+            assert n == 3
+            cur = await conn.execute("SELECT COUNT(*) AS n FROM oracle_tables")
+            assert (await cur.fetchone())["n"] == 3
+            # idempotent re-store (upsert by id)
+            await oracles.store_oracle_tables(conn, tables)
+            cur = await conn.execute("SELECT COUNT(*) AS n FROM oracle_tables")
+            assert (await cur.fetchone())["n"] == 3
+        finally:
+            await conn.close()
+
+
+class TestOracleRoller:
+    def _roller(self, seed=1234):
+        doc = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+        tables = oracles.parse_datasworn_collection(doc)
+        return oracles.OracleRoller(tables, seed=seed)
+
+    def test_seeded_rolls_are_deterministic(self):
+        a = [self._roller(seed=77).roll("test/oracles/twist/catastrophe").label for _ in range(25)]
+        b = [self._roller(seed=77).roll("test/oracles/twist/catastrophe").label for _ in range(25)]
+        assert a == b
+
+    def test_injected_rng_is_honored(self):
+        doc = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+        tables = oracles.parse_datasworn_collection(doc)
+        r1 = oracles.OracleRoller(tables, rng=random.Random(5))
+        r2 = oracles.OracleRoller(tables, rng=random.Random(5))
+        seq1 = [r1.roll("test/oracles/twist/omen").label for _ in range(10)]
+        seq2 = [r2.roll("test/oracles/twist/omen").label for _ in range(10)]
+        assert seq1 == seq2
+
+    def test_weighted_distribution_roughly_matches(self):
+        roller = self._roller(seed=2024)
+        counts = Counter(
+            roller.roll("test/oracles/twist/catastrophe").label for _ in range(4000)
+        )
+        by_label = {
+            e.label: e.weight
+            for t in oracles.parse_datasworn_collection(
+                json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+            )
+            if t.id == "test/oracles/twist/catastrophe"
+            for e in t.entries
+        }
+        total = sum(counts.values())
+        for label, count in counts.items():
+            expected = by_label[label] / 100
+            # generous bounds — the point is gross weighting, not exactness
+            assert abs(count / total - expected) < 0.08, (label, count / total, expected)
+
+    def test_zero_weight_entry_never_selected(self):
+        table = oracles.OracleTable(
+            id="t0", category="c", name="zero",
+            entries=(
+                oracles.OracleEntry(label="dead", weight=0, min_roll=1, max_roll=50),
+                oracles.OracleEntry(label="alive", weight=1, min_roll=51, max_roll=100),
+            ),
+        )
+        roller = oracles.OracleRoller([table], seed=3)
+        labels = {roller.roll("t0").label for _ in range(200)}
+        assert labels == {"alive"}
+
+    def test_unknown_table_raises(self):
+        roller = self._roller()
+        with pytest.raises(oracles.OracleRollError):
+            roller.roll("does/not/exist")
+
+    def test_roll_in_category_picks_from_group(self):
+        roller = self._roller(seed=8)
+        table, entry = roller.roll_in_category("Twist Oracles")
+        assert table.category == "Twist Oracles"
+        assert entry.label
+
+    @pytest.mark.asyncio
+    async def test_load_roller_from_db(self, tmp_path):
+        conn = await _content_conn(tmp_path)
+        try:
+            doc = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+            await oracles.store_oracle_tables(conn, oracles.parse_datasworn_collection(doc))
+            roller = await oracles.load_roller(conn, seed=11)
+            entry = roller.roll("test/oracles/npcs/motivation")
+            assert entry.weight > 0
+        finally:
+            await conn.close()
+
+
+class TestDataswornFetch:
+    """Graceful degradation: a failed fetch must warn + leave tables empty,
+    never raise into the caller (task V3 §3 — the gate must not depend on it)."""
+
+    @pytest.mark.asyncio
+    async def test_network_failure_is_graceful(self, tmp_path, caplog):
+        def handler(request):
+            raise httpx.ConnectError("simulated offline", request=request)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            with caplog.at_level(logging.WARNING, logger="app.content.oracles"):
+                report = await oracles.fetch_datasworn_packs(
+                    tmp_path, client=client, packs=("classic", "delve")
+                )
+            assert report.fetched == ()
+            assert len(report.warnings) == 2
+            assert any("oracle" in w.lower() for w in report.warnings)
+            # nothing written
+            assert list(tmp_path.glob("*.json")) == []
+        finally:
+            await client.aclose()
+
+    @pytest.mark.asyncio
+    async def test_successful_fetch_writes_and_parses(self, tmp_path):
+        payload = json.loads(SAMPLE_DATASWORNS.read_text(encoding="utf-8"))
+
+        def handler(request):
+            return httpx.Response(200, json=payload)
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            report = await oracles.fetch_datasworn_packs(
+                tmp_path, client=client, packs=("classic", "delve")
+            )
+            assert report.fetched == ("classic", "delve")
+            assert (tmp_path / "classic.json").exists()
+            assert (tmp_path / "delve.json").exists()
+            tables = oracles.load_oracle_tables_from_dir(tmp_path)
+            assert len(tables) == 6
+        finally:
+            await client.aclose()
+
+    @pytest.mark.asyncio
+    async def test_http_error_status_is_graceful(self, tmp_path):
+        def handler(request):
+            return httpx.Response(404, text="not found")
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            report = await oracles.fetch_datasworn_packs(tmp_path, client=client, packs=("classic",))
+            assert report.fetched == ()
+            assert len(report.warnings) == 1
+        finally:
+            await client.aclose()
