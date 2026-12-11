@@ -332,6 +332,45 @@ async def test_worldgen_persists_full_world(tmp_path):
     assert env.sink.snapshot_calls >= 1
 
 
+@pytest.mark.asyncio
+async def test_opening_grid_update_carries_reachables(tmp_path):
+    """V8 (V6b gap #1): worldgen must close with an opening ``grid_update``
+    carrying each player's reachable tiles. Turn resolution is the ONLY other
+    ``grid_update`` source — without this the FIRST collection window has no
+    move highlights, so move is unplayable on phones until turn 1 resolves."""
+    env = await _make_env(tmp_path)
+    await _worldgen(env)
+
+    # Exactly one grid_update by now: the opening one (nothing resolved yet).
+    assert env.sink.grid_updates, "opening grid_update must be emitted after worldgen"
+    assert len(env.sink.grid_updates) == 1
+    update, reachable = env.sink.grid_updates[0]
+    assert update.turn_number == 0
+    # Pure reachability frame: no moves/reveals/interactables happened yet.
+    assert update.token_moves == []
+    assert update.revealed_tiles == []
+    assert update.interactables_updated == []
+
+    # Every living player gets their OWN reachable set (hub personalization
+    # keys off character_id), non-empty, and spawn included (BFS start).
+    assert set(reachable) == {env.char1, env.char2}
+    for char_id, tiles in reachable.items():
+        char = await repos.get_character(env.conn, char_id)
+        points = {(p.x, p.y) for p in tiles}
+        assert len(points) >= 2, f"{char_id}: first window needs real move options"
+        assert (int(char["pos_x"]), int(char["pos_y"])) in points
+
+    # The frame is engine-consistent: same BFS the turn resolution uses.
+    loc = await _location_row(env)
+    grid = await env.machine._load_grid(loc)
+    for char_id, tiles in reachable.items():
+        char = await repos.get_character(env.conn, char_id)
+        expected = grid_mod.get_reachable_tiles(
+            grid, (int(char["pos_x"]), int(char["pos_y"])), int(char["move_range"])
+        )
+        assert {(p.x, p.y) for p in tiles} == expected
+
+
 # ---------------------------------------------------------------------------
 # THE full turn cycle (2 players)
 # ---------------------------------------------------------------------------
