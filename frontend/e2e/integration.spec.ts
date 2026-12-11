@@ -16,9 +16,9 @@
  *   6. host start_campaign → WORLD_GEN (backgrounded) → COLLECTING_ACTIONS,
  *      opening narration streams into the log
  *   7. turn 1: player text action → lock in → adjudication (fake, exactly
- *      ONE dice check) → roll → resolution → turn 2 window
- *   8. turn 2: grid_update carried reachable_tiles (the V8 gap: none exist
- *      before the first resolution) → move draft accumulates
+ *      ONE dice check) → roll → resolution → next window (badge "Turn 1")
+ *   8. next window: grid_update carried reachable_tiles (the V8 gap: none
+ *      exist before the first resolution) → move draft accumulates
  *   9. host rewind_last_turn → machine restores the receipt → collection
  *      reopens; the player resyncs from the broadcast
  *
@@ -92,6 +92,9 @@ test.describe("real-stack integration (uvicorn + FakeLLMClient)", () => {
       .poll(() => page.getByTestId("phase-badge").textContent(), { timeout: 45_000 })
       .not.toBe("LOBBY");
     await expect(page.getByTestId("phase-badge")).toHaveText("COLLECTING_ACTIONS", { timeout: 45_000 });
+    // Frame semantics (state_machine._set_phase): the badge carries the LAST
+    // RESOLVED turn — "Turn 0" before the first resolution.
+    await expect(page.getByTestId("turn-number")).toHaveText("Turn 0");
     // the opening narration streamed into the log (worldgen → NARRATING → window)
     await expect(page.getByRole("log", { name: "Narration" }).locator("li").first()).toBeVisible({
       timeout: 20_000,
@@ -111,14 +114,15 @@ test.describe("real-stack integration (uvicorn + FakeLLMClient)", () => {
     await expect(rollButtons.first()).toBeEnabled();
     await rollButtons.first().click();
 
-    // resolution commits → turn 2 collection window on both tabs
+    // resolution commits (current_turn bump) → next collection window on both
+    // tabs; the badge reads "Turn 1" (the frame carries the last RESOLVED turn)
     await expect(playerPage.getByTestId("phase-badge")).toHaveText("COLLECTING_ACTIONS", {
       timeout: 30_000,
     });
-    await expect(playerPage.getByTestId("turn-number")).toHaveText("Turn 2");
-    await expect(page.getByTestId("turn-number")).toHaveText("Turn 2");
+    await expect(playerPage.getByTestId("turn-number")).toHaveText("Turn 1");
+    await expect(page.getByTestId("turn-number")).toHaveText("Turn 1");
 
-    // ---- 8. turn 2: reachable tiles exist only after a resolution ---------
+    // ---- 8. next window: reachable tiles exist only after a resolution ----
     // (V8 gap: no grid_update/reachable_tiles before the first turn resolves)
     const reachable = playerPage.locator('[data-testid="grid-preview"] [data-reachable="true"]');
     await expect(reachable.first()).toBeVisible({ timeout: 20_000 });
@@ -140,12 +144,14 @@ test.describe("real-stack integration (uvicorn + FakeLLMClient)", () => {
     await expect(page.getByTestId("phase-badge")).toHaveText("COLLECTING_ACTIONS", {
       timeout: 30_000,
     });
-    // the rewound turn is no longer "Turn 2" (collection reopens at the
-    // restored turn); the player resyncs from the room broadcast.
-    await expect(page.getByTestId("turn-number")).not.toHaveText("Turn 2");
+    // restore_turn_snapshot puts the DB back pre-turn → the badge returns to
+    // "Turn 0" (collection reopens at the restored turn); the player resyncs
+    // from the room broadcast (emit_snapshot after the rewind).
+    await expect(page.getByTestId("turn-number")).toHaveText("Turn 0");
     await expect(playerPage.getByTestId("phase-badge")).toHaveText("COLLECTING_ACTIONS", {
       timeout: 30_000,
     });
+    await expect(playerPage.getByTestId("turn-number")).toHaveText("Turn 0");
 
     expect(pageErrors, `uncaught page errors: ${pageErrors.join(" | ")}`).toEqual([]);
     await playerPage.close();
