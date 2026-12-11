@@ -32,7 +32,7 @@ import type {
 
 export interface MockFeedMessage {
   msg: ServerMessage;
-  /** pacing before this message, ms (scaled by stepDelayMs). */
+  /** pacing AFTER this message (gap until the next one), ms (scaled by stepDelayMs). */
   delayMs?: number;
 }
 
@@ -208,9 +208,15 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
     delayMs: d(320),
   });
 
-  const phase = (p: CampaignPublicState["phase"], turn: number, timer: number | null): MockFeedMessage => ({
+  const phase = (
+    p: CampaignPublicState["phase"],
+    turn: number,
+    timer: number | null,
+    /** gap AFTER this beat (delayMs semantics); widen for interaction windows. */
+    delay = 200,
+  ): MockFeedMessage => ({
     msg: { type: "phase_changed", phase: p, turn_number: turn, timer_seconds: timer },
-    delayMs: d(200),
+    delayMs: d(delay),
   });
 
   const moves: Point[] = [
@@ -293,7 +299,9 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
           { x: 6, y: 5 },
         ],
       },
-      delayMs: d(350),
+      // Wide ACTION window: delayMs paces the gap AFTER grid_update, so the
+      // tile-tap → action-sheet → lock-in flow has ~2.4s before ADJUDICATING.
+      delayMs: d(2400),
     },
     // 7. adjudication → dice prompts → rolls → resolution
     phase("ADJUDICATING", 1, null),
@@ -321,7 +329,10 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
       },
       delayMs: d(400),
     },
-    phase("ROLLING_DICE", 1, 20),
+    // Wide window ON the phase entry: delayMs paces the gap AFTER this message,
+    // so the player's Roll button stays reachable for ~2.2s before the first
+    // scripted dice_result (plan §11 "pulsing Roll d20 overlay").
+    phase("ROLLING_DICE", 1, 20, 2200),
     {
       msg: {
         type: "dice_result",
@@ -333,9 +344,9 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
         dc: 13,
         outcome: "success",
       },
-      // Wide ROLLING_DICE window so the player's Roll button stays reachable
-      // in mock-driven flows (plan §11 "pulsing Roll d20 overlay").
-      delayMs: d(2600),
+      // Brief gap to the second result — the wide rolling window lives on the
+      // ROLLING_DICE phase entry above (delayMs paces the message AFTER it).
+      delayMs: d(300),
     },
     {
       msg: {

@@ -51,10 +51,24 @@ describe("createMockFeed — scripted session (V6)", () => {
 
   it("keeps a wide ROLLING_DICE window so the Roll button is reachable in flows", () => {
     const feed = createMockFeed({ role: "player", stepDelayMs: 240 });
-    const idx = feed.findIndex((entry) => entry.msg.type === "dice_result");
+    const idx = feed.findIndex(
+      (entry) => entry.msg.type === "phase_changed" && entry.msg.phase === "ROLLING_DICE",
+    );
     expect(idx).toBeGreaterThan(0);
-    // the delay attached to the first dice_result IS the ROLLING_DICE window
+    // delayMs paces the message AFTER it: the window opens at ROLLING_DICE and
+    // the first dice_result must stay far enough away for a touch Roll click.
     expect(feed[idx].delayMs ?? 0).toBeGreaterThanOrEqual(2000);
+  });
+
+  it("keeps a wide COLLECTING_ACTIONS window so tile taps + lock-in are reachable", () => {
+    const feed = createMockFeed({ role: "player", stepDelayMs: 240 });
+    const idx = feed.findIndex(
+      (entry) => entry.msg.type === "phase_changed" && entry.msg.phase === "COLLECTING_ACTIONS",
+    );
+    expect(idx).toBeGreaterThan(0);
+    expect(feed[idx + 1].msg.type).toBe("grid_update");
+    // window = COLLECTING_ACTIONS→grid_update gap + grid_update→ADJUDICATING gap
+    expect((feed[idx].delayMs ?? 0) + (feed[idx + 1].delayMs ?? 0)).toBeGreaterThanOrEqual(2000);
   });
 
   it("drives the full scripted session through the pure reducer", () => {
