@@ -5,7 +5,8 @@
  * layer (assetLoader; CSS gradient fallback), status strip (phase/turn/timer/
  * location/day-weather), narration subtitles (safe text nodes), DOM grid
  * preview with FoW + reachable highlights, party/quest/clock rails, and
- * (host only) the director drawer.
+ * (host only) the director drawer: overrides, OOC notes, clocks, and the
+ * GM secret plot from the host-scoped boundary (lib/hostScoped.ts, D7/R3).
  *
  * V6 interaction (player): tile tap → TileActionSheet (move/interact/attack
  * gated on reachable/adjacent state + COLLECTING_ACTIONS), ActionInputBar
@@ -28,10 +29,11 @@ import { PartyRail } from "../components/PartyRail";
 import { QuestClockRails } from "../components/QuestClockRails";
 import { TileActionSheet, type TileAction } from "../components/TileActionSheet";
 import { useActionDraft } from "../hooks/useActionDraft";
-import type { MockFeedMessage } from "../hooks/mockFeed";
+import { createRewindSegment, isMockFeedEnabled, type MockFeedMessage } from "../hooks/mockFeed";
 import { useGameSocket } from "../hooks/useGameSocket";
+import { createHostScopedPlotFixture, type HostScopedPlot } from "../lib/hostScoped";
 import { useRoute } from "../router";
-import type { ConfirmActionMessage, Point } from "../types/protocol";
+import type { ClientMessage, ConfirmActionMessage, HostOverrideAction, Point } from "../types/protocol";
 import { AssetLoader, EMPTY_MANIFEST, loadManifest } from "../visual/assetLoader";
 
 export interface GameScreenProps {
@@ -44,11 +46,25 @@ export interface GameScreenProps {
 }
 
 export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameScreenProps) {
+  // Mock-mode causal response: the host's rewind_last_turn splices in the
+  // restored-state segment (plan §8 Time Machine). Ignored by real sockets.
+  const handleMockSplice = useCallback(
+    (msg: ClientMessage): MockFeedMessage[] => {
+      if (role !== "host") return [];
+      if (msg.type === "host_override" && msg.action === "rewind_last_turn") {
+        return createRewindSegment({ roomCode, stepDelayMs: mockStepDelayMs ?? 240 });
+      }
+      return [];
+    },
+    [role, roomCode, mockStepDelayMs],
+  );
+
   const { state, send } = useGameSocket({
     roomCode,
     role,
     stepDelayMs: mockStepDelayMs,
     feed: mockFeed,
+    mockSplice: handleMockSplice,
   });
   const route = useRoute();
   const titleParam = route.search.get("title");
@@ -98,6 +114,27 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
 
   const handleRoll = useCallback(
     (checkId: string) => send({ type: "submit_dice_roll", check_id: checkId }),
+    [send],
+  );
+
+  // ---- host director: overrides, OOC notes, host-scoped secret plot -------
+  const [lastNote, setLastNote] = useState<string | null>(null);
+  // The GM secret plot lives ONLY on the host-scoped boundary (lib/hostScoped,
+  // decision D7/R3) — mock mode seeds a local fixture; V8 wires the real
+  // host-authenticated channel. Player-safe GameState never carries it.
+  const hostPlot = useMemo<HostScopedPlot | null>(
+    () => (isMockFeedEnabled() ? createHostScopedPlotFixture(roomCode) : null),
+    [roomCode],
+  );
+  const handleOverride = useCallback(
+    (action: HostOverrideAction) => send({ type: "host_override", action }),
+    [send],
+  );
+  const handleNote = useCallback(
+    (note: string) => {
+      send({ type: "host_director_note", note });
+      setLastNote(note);
+    },
     [send],
   );
 
@@ -155,7 +192,15 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
         </section>
 
         <aside className="min-w-0 space-y-3">
-          {role === "host" && <DirectorDrawer />}
+          {role === "host" && (
+            <DirectorDrawer
+              onOverride={handleOverride}
+              onNote={handleNote}
+              plot={hostPlot}
+              clocks={state.worldClocks}
+              sentNote={lastNote}
+            />
+          )}
           <PartyRail party={state.party} loader={loader} />
           <QuestClockRails quests={state.quests} clocks={state.worldClocks} />
 

@@ -161,4 +161,50 @@ describe("GameScreen + mock feed", () => {
     expect(grid.querySelectorAll('[aria-label^="Tile "]')).toHaveLength(64);
     expect(grid.querySelectorAll("button[aria-label^='Tile ']")).toHaveLength(0);
   });
+
+  it("host: GM secret plot renders from the host-scoped fixture (mock mode)", async () => {
+    render(<GameScreen role="host" roomCode="HOST01" mockStepDelayMs={0} />);
+    await screen.findByTestId("grid-preview");
+    const panel = await screen.findByTestId("gm-secret-plot");
+    expect(panel.textContent).toContain("fixture");
+  });
+
+  it("host: rewind causally splices the restored state (mock mode)", async () => {
+    render(<GameScreen role="host" roomCode="HOST01" mockStepDelayMs={0} />);
+    await waitFor(() => expect(screen.getByTestId("turn-number").textContent).toBe("Turn 2"));
+
+    fireEvent.click(screen.getByText("Host director ▸")); // open the drawer
+    fireEvent.click(screen.getByTestId("override-rewind"));
+
+    // the splice delivers the restored snapshot: turn 1, NARRATING, pre-move grid
+    await waitFor(() => {
+      expect(screen.getByTestId("turn-number").textContent).toBe("Turn 1");
+      expect(screen.getByTestId("phase-badge").textContent).toBe("NARRATING");
+    });
+    expect(await screen.findByText(/Time folds inward/)).toBeTruthy();
+    // Aldric restored to his post-worldgen position (3,4) — not (4,5)
+    expect(screen.getByLabelText(/Tile 3,4.*Aldric/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Tile 4,5.*Aldric/)).toBeNull();
+  });
+
+  it("host: OOC note + regenerate/long-rest emit host-scoped frames", async () => {
+    render(<GameScreen role="host" roomCode="HOST01" mockStepDelayMs={0} />);
+    await waitFor(() => expect(screen.getByTestId("turn-number").textContent).toBe("Turn 2"));
+
+    fireEvent.change(screen.getByTestId("note-input"), { target: { value: "Watch the third knock." } });
+    fireEvent.click(screen.getByTestId("note-send"));
+    fireEvent.click(screen.getByTestId("override-regenerate"));
+    fireEvent.click(screen.getByTestId("override-long-rest"));
+
+    const sent = (window as unknown as { __mockSocket?: { sent: string[] } }).__mockSocket?.sent ?? [];
+    const frames = sent.map((frame) => JSON.parse(frame) as { type: string; note?: string; action?: string });
+    expect(frames.find((frame) => frame.type === "host_director_note")).toMatchObject({
+      note: "Watch the third knock.",
+    });
+    expect(frames.filter((frame) => frame.type === "host_override").map((frame) => frame.action)).toEqual([
+      "regenerate_last_turn",
+      "trigger_long_rest",
+    ]);
+    expect((await screen.findByTestId("note-sent")).textContent).toContain("Watch the third knock.");
+  });
 });
