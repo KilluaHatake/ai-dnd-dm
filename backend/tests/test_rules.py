@@ -20,7 +20,7 @@ import pytest
 
 from app.ai.schemas import RequiredCheck  # frozen contract — reused, not redefined
 from app.db import database, repositories as repos
-from app.engine import clocks, rules
+from app.engine import clocks, grid as grid_mod, rules
 from app.ws.protocol import DiceOutcome
 
 
@@ -223,31 +223,50 @@ def _entity(x: int = 2, y: int = 2) -> dict:
 
 
 def test_entity_move_valid_target():
-    r = rules.validate_entity_move(_entity(), 2, 3, is_walkable=lambda p: True)
+    r = rules.validate_entity_move(_entity(), 2, 3, is_walkable=lambda x, y: True)
     assert r.valid_target and not r.snapped and r.moved
     assert r.resolved == (2, 3)
 
 
 def test_entity_move_snaps_to_nearest_valid_adjacent():
     # wall at (5,5): deterministic snap order N,W,E,S → (5,4)
-    r = rules.validate_entity_move(_entity(), 5, 5, is_walkable=lambda p: p != (5, 5))
+    r = rules.validate_entity_move(_entity(), 5, 5, is_walkable=lambda x, y: (x, y) != (5, 5))
     assert r.snapped and r.resolved == (5, 4)
 
     # occupied (3,3): snap to first valid adjacent → (3,2)
-    r = rules.validate_entity_move(_entity(), 3, 3, is_walkable=lambda p: True,
+    r = rules.validate_entity_move(_entity(), 3, 3, is_walkable=lambda x, y: True,
                                    occupied={(3, 3)})
     assert r.snapped and r.resolved == (3, 2)
 
 
 def test_entity_move_no_valid_adjacent_stays_put():
     blocked = {(5, 5), (5, 4), (4, 5), (6, 5), (5, 6)}
-    r = rules.validate_entity_move(_entity(), 5, 5, is_walkable=lambda p: p not in blocked)
+    r = rules.validate_entity_move(_entity(), 5, 5, is_walkable=lambda x, y: (x, y) not in blocked)
     assert not r.valid_target and not r.moved and r.resolved == (2, 2)
 
     # out of bounds (10x10 grid): (12,12) and all its adjacent are outside
-    r = rules.validate_entity_move(_entity(), 12, 12, is_walkable=lambda p: True,
+    r = rules.validate_entity_move(_entity(), 12, 12, is_walkable=lambda x, y: True,
                                    bounds=(10, 10))
     assert not r.moved and r.resolved == (2, 2)
+
+
+def test_entity_move_accepts_grid_bound_method_directly():
+    """V9 (V5 flag — arity alignment): ``validate_entity_move`` calls
+    ``is_walkable(x, y)`` — the exact signature of ``LocationGrid.is_walkable``
+    — so the state machine passes the bound method with no adapter lambda."""
+    grid = grid_mod.generate_location_grid(seed=12345, party_size=1)
+    target = next(
+        (x, y)
+        for y in range(grid.height)
+        for x in range(grid.width)
+        if grid.is_walkable(x, y) and (x, y) != (2, 2)
+    )
+    r = rules.validate_entity_move(
+        _entity(), target[0], target[1],
+        is_walkable=grid.is_walkable, occupied=set(),
+        bounds=(grid.width, grid.height),
+    )
+    assert r.valid_target and r.resolved == target
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +343,7 @@ async def test_atomic_snapshot_rollback_restores_exact_pre_turn_state(tmp_path):
         await repos.update_character_hp(conn, "char_1", hp.after)
 
         ent = await repos.get_grid_entity(conn, "ent_1")
-        mv = rules.validate_entity_move(ent, 4, 4, is_walkable=lambda p: True, occupied=set())
+        mv = rules.validate_entity_move(ent, 4, 4, is_walkable=lambda x, y: True, occupied=set())
         await repos.update_grid_entity_position(conn, "ent_1", *mv.resolved)
         ent_hp = rules.apply_hp_delta(ent, -7)  # goblin dies
         await repos.update_grid_entity_hp(conn, "ent_1", ent_hp.after)

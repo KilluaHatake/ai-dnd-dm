@@ -1168,9 +1168,9 @@ class TurnStateMachine:
                 grid = inflight.grid
                 resolution = rules.validate_entity_move(
                     entity_row, mutation.to_x, mutation.to_y,
-                    # rules calls is_walkable((x, y)) as a POINT TUPLE; the grid
-                    # method takes (x, y) — adapt here (V2 engine boundary).
-                    is_walkable=lambda point: grid.is_walkable(point[0], point[1]),
+                    # V9 (V5 flag): rules and grid now share the is_walkable(x, y)
+                    # signature — pass the bound method, no adapter lambda.
+                    is_walkable=grid.is_walkable,
                     occupied=grid.living_entity_tiles()
                     - {(entity_row["x"], entity_row["y"])},
                     bounds=(grid.width, grid.height),

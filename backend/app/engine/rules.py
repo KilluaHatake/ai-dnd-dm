@@ -404,14 +404,16 @@ def validate_entity_move(
     """Validate an ``entity_move`` target (plan §9).
 
     A target is valid when in-bounds (``bounds=(width, height)``, ``None`` =
-    unbounded), ``is_walkable((x, y))`` is true, and the tile is not in
+    unbounded), ``is_walkable(x, y)`` is true, and the tile is not in
     ``occupied`` (caller supplies other tokens; dead entities should be
     excluded — they lose collision). Invalid targets snap to the nearest valid
     adjacent tile (deterministic N,W,E,S order — all adjacent tiles are
     equidistant from the request); when none is valid the entity stays put.
 
     ``is_walkable``/``occupied`` are injected so this module stays decoupled
-    from ``engine/grid.py``'s tile representation (V2 owns that shape).
+    from ``engine/grid.py``'s tile representation — ``is_walkable(x, y)``
+    matches ``LocationGrid.is_walkable``'s signature exactly (V9 arity
+    alignment), so callers can pass the bound method directly.
     """
     entity_id = _row_id(entity)
     origin = (
@@ -426,7 +428,7 @@ def validate_entity_move(
             width, height = bounds
             if not (0 <= x < width and 0 <= y < height):
                 return False
-        return bool(is_walkable(point)) and point not in occupied
+        return bool(is_walkable(x, y)) and point not in occupied
 
     if valid(requested):
         resolved, snapped, reason = requested, False, None
