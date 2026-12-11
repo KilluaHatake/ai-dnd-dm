@@ -9,5 +9,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    // globals: true so @testing-library/react auto-registers cleanup between tests
+    globals: true,
   },
 });

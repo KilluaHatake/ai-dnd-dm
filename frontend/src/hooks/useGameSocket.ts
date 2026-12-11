@@ -414,9 +414,11 @@ export function useGameSocket(options: UseGameSocketOptions): UseGameSocketResul
     const sock: SocketLike = opts.socketFactory
       ? opts.socketFactory()
       : (opts.mock ?? isMockFeedEnabled())
-        ? new MockSocket(opts.feed ?? createMockFeed({ role: opts.role, roomCode: opts.roomCode }), {
-            stepDelayMs: opts.stepDelayMs ?? 240,
-          })
+        ? new MockSocket(
+            opts.feed ??
+              createMockFeed({ role: opts.role, roomCode: opts.roomCode, stepDelayMs: opts.stepDelayMs ?? 240 }),
+            { stepDelayMs: opts.stepDelayMs ?? 240 },
+          )
         : new WebSocket(opts.url ?? defaultSocketUrl(opts.roomCode));
     sockRef.current = sock;
     sock.addEventListener("open", () => handleOpen(sock));
