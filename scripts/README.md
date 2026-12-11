@@ -10,4 +10,12 @@ Operational scripts for the AI D&D DM monorepo. Planned per
 
 (`start_voice_services.sh` from the plan is phase-2 — voice is out of v1 scope, REVIEW.md §2c Q3.)
 
-This README is the V0.1 placeholder; the directory is otherwise empty until those waves.
+V3 scripts run against the backend venv from the repo root, e.g.:
+
+```
+cd backend && uv run python ../scripts/sync_content_packs.py --skip-srd   # offline oracles-only
+cd backend && uv run python ../scripts/ingest_module.py ../content_packs/modules/sample_one_page_dungeon.md
+```
+
+Both are idempotent; `sync_content_packs.py` degrades gracefully when the
+Datasworn fetch fails offline (warning + tables left as-is).
