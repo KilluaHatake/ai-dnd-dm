@@ -34,7 +34,9 @@ export interface JoinCampaignResult {
 }
 
 export interface BootstrapResult {
-  protocol_version: string;
+  /** Frozen wire: int (``PROTOCOL_VERSION`` in the frozen protocol.py +
+   *  docs/protocol-manifest.json — V9 triage; was wrongly typed string). */
+  protocol_version: number;
   /** StateSnapshotMessage shape (player-filtered); kept opaque here. */
   snapshot: unknown;
 }

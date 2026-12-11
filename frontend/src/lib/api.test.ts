@@ -86,8 +86,8 @@ describe("joinCampaign / fetchBootstrap", () => {
     stubFetch(async (url, init) => {
       expect(url).toBe("/api/campaigns/K7M2QD/bootstrap");
       expect(init?.method).toBe("GET");
-      return jsonResponse(200, { protocol_version: "0.2", snapshot: { type: "state_snapshot" } });
+      return jsonResponse(200, { protocol_version: 1, snapshot: { type: "state_snapshot" } });
     });
-    await expect(fetchBootstrap("K7M2QD")).resolves.toMatchObject({ protocol_version: "0.2" });
+    await expect(fetchBootstrap("K7M2QD")).resolves.toMatchObject({ protocol_version: 1 });
   });
 });
