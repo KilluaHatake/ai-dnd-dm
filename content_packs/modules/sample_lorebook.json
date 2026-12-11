@@ -1,0 +1,46 @@
+{
+  "name": "Rookery Down Campaign Lorebook",
+  "description": "Test fixture SillyTavern/Marinara-style World Info book for the ai-dnd-dm lorebook parser (original content).",
+  "entries": {
+    "0": {
+      "key": [],
+      "keysecondary": [],
+      "content": "The Ashrot is a creeping grey corruption that slowly turns stone, wood, and living flesh into silent ash-statues. It spreads about one street per moon-month and always leaves a perfect ash copy of whoever stood closest when a district falls. The only known counteragent is consecrated silverbell dust, which the Blood Guild hoards.",
+      "constant": true,
+      "order": 100,
+      "enabled": true
+    },
+    "1": {
+      "key": ["Blood Guild", "Crimson Ledger"],
+      "keysecondary": ["guild assassins", "the Ledger"],
+      "content": "The Blood Guild runs Rookery Down's smuggling, loan-sharking, and — quietly — its Ashrot containment contracts. Their factor, Surical Vane, keeps every debt in a crimson-bound ledger that cannot be burned, only paid. Cutting a deal with the Guild means owing the Ledger; crossing them means an audit that ends with the debtor as an ash-statue.",
+      "constant": false,
+      "order": 50,
+      "enabled": true
+    },
+    "2": {
+      "key": ["Rookery Down", "the rookery"],
+      "keysecondary": [],
+      "content": "Rookery Down is the lowest district of the city of Caer Morphyn: a warren of stacked tenements, rope bridges over open sewers, and bell-towers that have not rung in a century. It is the Ashrot's favorite neighborhood, because nobody upstream comes to check on it. District elder Marrow Tam keeps the peace with a truce between the Blood Guild and the lamplighter's union.",
+      "constant": false,
+      "order": 10,
+      "enabled": true
+    },
+    "3": {
+      "key": ["Lady Vess"],
+      "keysecondary": ["the Pale Baroness", "Vess"],
+      "content": "Lady Vess, the Pale Baroness, rules Caer Morphyn from the Tidecourt — though half the city swears she died thirty years ago and something in her armor simply kept ruling. She permits the Blood Guild to operate in Rookery Down as long as the Ashrot never reaches the Tidecourt itself. Her silvermask guard answers to no one else, and they do not blink.",
+      "constant": false,
+      "order": 200,
+      "enabled": true
+    },
+    "4": {
+      "key": ["silverbell dust", "consecrated silverbell"],
+      "keysecondary": [],
+      "content": "Silverbell dust is ground from the petals of silverbell flowers that grow only in consecrated graveyards. A pinch thrown on ash-corrupted flesh halts the Ashrot for one hour; a full vial mixed into holy water can purify a whole district. The Blood Guild sells it at extortionate prices and burns any rival stock it finds.",
+      "constant": false,
+      "order": 30,
+      "enabled": true
+    }
+  }
+}

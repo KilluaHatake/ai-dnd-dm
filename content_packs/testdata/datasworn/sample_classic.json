@@ -1,0 +1,76 @@
+{
+  "_id": "test/sample-collection",
+  "datasworn_version": "0.0.0-test",
+  "type": "datasworn-collection",
+  "title": "Sample Test Collection",
+  "license": "CC-BY-4.0 (test fixture, original content)",
+  "oracles": {
+    "twist": {
+      "_id": "test/collections/oracles/twist",
+      "type": "oracle_collection",
+      "name": "Twist Oracles",
+      "oracle_type": "tables",
+      "contents": {
+        "catastrophe": {
+          "_id": "test/oracles/twist/catastrophe",
+          "type": "oracle_rollable",
+          "name": "Catastrophe",
+          "canonical_name": "Catastrophe",
+          "oracle_type": "table_text",
+          "dice": "1d100",
+          "summary": "A twist when the party botches badly.",
+          "rows": [
+            { "min": 1, "max": 50, "text": "The ground gives way beneath the weakest foothold." },
+            { "min": 51, "max": 80, "text": "A bell tolls somewhere, though no tower stands for miles." },
+            { "min": 81, "max": 100, "text": "An old debt comes due, collected by whoever it was owed to." }
+          ]
+        },
+        "omen": {
+          "_id": "test/oracles/twist/omen",
+          "type": "oracle_rollable",
+          "name": "Omen",
+          "canonical_name": "Omen",
+          "oracle_type": "table_text",
+          "dice": "1d100",
+          "summary": "A quiet sign, weighted toward the strange.",
+          "rows": [
+            { "min": 1, "max": 10, "text": "Every candle in sight leans toward the party." },
+            { "min": 11, "max": 30, "text": "A bird repeats a single word the party said." },
+            { "min": 31, "max": 100, "text": "Nothing happens, which is somehow worse." }
+          ]
+        },
+        "hollow_table": {
+          "_id": "test/oracles/twist/hollow",
+          "type": "oracle_rollable",
+          "name": "Hollow Table",
+          "canonical_name": "Hollow Table",
+          "oracle_type": "table_text",
+          "dice": "1d100",
+          "summary": "A table with no rows (edge case).",
+          "rows": []
+        }
+      }
+    },
+    "npcs": {
+      "_id": "test/collections/oracles/npcs",
+      "type": "oracle_collection",
+      "name": "NPC Oracles",
+      "oracle_type": "tables",
+      "contents": {
+        "motivation": {
+          "_id": "test/oracles/npcs/motivation",
+          "type": "oracle_rollable",
+          "name": "Motivation",
+          "canonical_name": "Motivation",
+          "oracle_type": "table_text",
+          "dice": "1d100",
+          "rows": [
+            { "min": 1, "max": 25, "text": "Vengeance for a publicly blamed wrong." },
+            { "min": 26, "max": 75, "text": "To pay off a family debt before the winter tithe." },
+            { "min": 76, "max": 100, "text": "To finally be asked, once, for help instead of orders." }
+          ]
+        }
+      }
+    }
+  }
+}
