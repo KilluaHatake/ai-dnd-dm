@@ -15,10 +15,19 @@
  * dice_prompt and emits submit_dice_roll — no client-side roll math.
  * Everything flows through the same useGameSocket code paths whether driven
  * by the mock feed (?mock=1) or the live backend.
+ *
+ * V6b real-mode wiring (task scope 1/3/6): credentials come from the
+ * per-tab session (lib/session.ts) the REST lobby stored — host token for
+ * /host/:code, OQ2 ticket + rotated character token for /play/:code. A
+ * player without a character sees the CharacterBuilder (LOBBY-only on the
+ * server); rotated player tokens are persisted for reload-resilient auth
+ * (frozen D3 step 4). Missing sessions and terminal WS closes surface as
+ * visible banners instead of silent failures.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActionInputBar } from "../components/ActionInputBar";
 import { BackdropLayer } from "../components/BackdropLayer";
+import { CharacterBuilder } from "../components/CharacterBuilder";
 import { DiceRoller } from "../components/DiceRoller";
 import { DirectorDrawer } from "../components/DirectorDrawer";
 import { GameHeader } from "../components/GameHeader";
@@ -30,9 +39,10 @@ import { QuestClockRails } from "../components/QuestClockRails";
 import { TileActionSheet, type TileAction } from "../components/TileActionSheet";
 import { useActionDraft } from "../hooks/useActionDraft";
 import { createRewindSegment, isMockFeedEnabled, type MockFeedMessage } from "../hooks/mockFeed";
-import { useGameSocket } from "../hooks/useGameSocket";
+import { useGameSocket, WS_CLOSE } from "../hooks/useGameSocket";
 import { createHostScopedPlotFixture, type HostScopedPlot } from "../lib/hostScoped";
-import { useRoute } from "../router";
+import { loadHostSession, loadPlayerSession, savePlayerToken } from "../lib/session";
+import { navigate, useRoute } from "../router";
 import type { ClientMessage, ConfirmActionMessage, HostOverrideAction, Point } from "../types/protocol";
 import { AssetLoader, EMPTY_MANIFEST, loadManifest } from "../visual/assetLoader";
 
@@ -59,16 +69,68 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
     [role, roomCode, mockStepDelayMs],
   );
 
+  // ---- V6b real-mode session wiring (lib/session.ts) ------------------------
+  // Host: the one-shot token from POST /api/campaigns, scoped to THIS room
+  // code (a token from another campaign would earn a terminal 4402). Player:
+  // the OQ2 ticket, later superseded by the rotated character token. Mock
+  // mode bypasses both — the scripted feed needs no credentials.
+  const isMock = isMockFeedEnabled();
+  const isPlayer = role === "player";
+  const hostSession = useMemo(() => {
+    if (role !== "host" || isMock) return null;
+    const session = loadHostSession();
+    return session && session.roomCode === roomCode ? session : null;
+  }, [role, isMock, roomCode]);
+  const playerSession = useMemo(
+    () => (isPlayer && !isMock ? loadPlayerSession(roomCode) : null),
+    [isPlayer, isMock, roomCode],
+  );
+  const missingHostSession = role === "host" && !isMock && hostSession === null;
+  const missingPlayerSession = isPlayer && !isMock && playerSession === null;
+
   const { state, send } = useGameSocket({
     roomCode,
     role,
+    hostToken: hostSession?.hostToken ?? null,
+    playerToken: playerSession?.playerToken ?? null,
+    // No credential → don't even connect (auth would be refused 4402).
+    enabled: !missingHostSession && !missingPlayerSession,
     stepDelayMs: mockStepDelayMs,
     feed: mockFeed,
     mockSplice: handleMockSplice,
   });
   const route = useRoute();
   const titleParam = route.search.get("title");
-  const isPlayer = role === "player";
+
+  // D3 step 4 rotation: persist the freshest player token so a reload
+  // reconnects with the CURRENT credential (a superseded one is terminal).
+  useEffect(() => {
+    if (isPlayer && !isMock && state.playerToken) {
+      savePlayerToken(roomCode, state.playerToken);
+    }
+  }, [isPlayer, isMock, roomCode, state.playerToken]);
+
+  // The frozen contract has NO "your character_id" ack for create_character
+  // (the hub's only ack is the post-add state_snapshot). Derive it by
+  // matching the party's player_name against this player's join name; every
+  // later (re)connect carries character_id in auth_result directly.
+  const playerName = playerSession?.playerName ?? null;
+  const myCharacterId = useMemo(() => {
+    if (state.characterId) return state.characterId;
+    if (isPlayer && playerName) {
+      return state.party.find((m) => m.player_name === playerName)?.character_id ?? null;
+    }
+    return null;
+  }, [state.characterId, isPlayer, playerName, state.party]);
+
+  // create_character is LOBBY-only server-side; wrong-phase frames are
+  // swallowed (OQ3 — no error channel), so the builder blocks + explains
+  // instead of submitting a frame that would vanish. Flagged for V8.
+  const showCharacterBuilder = isPlayer && !isMock && state.connection === "open" && myCharacterId === null;
+  const builderBlockedReason =
+    state.phase !== null && state.phase !== "LOBBY"
+      ? "The campaign has already left the LOBBY, and the server only accepts create_character there (wrong-phase frames are dropped with no error channel — a backend gap flagged for V8). Start a fresh campaign from the landing page, or join this one as a spectator."
+      : null;
 
   const [manifest, setManifest] = useState(EMPTY_MANIFEST);
   useEffect(() => {
@@ -149,6 +211,78 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
 
       <GameHeader state={state} title={title} roomCode={roomCode} role={role} />
 
+      {/* V6b polish: session/connection banners (scope 6) — visible, never silent. */}
+      {(missingHostSession || missingPlayerSession) && (
+        <div
+          role="alert"
+          data-testid={missingHostSession ? "host-session-missing" : "player-session-missing"}
+          className="mx-auto mt-2 max-w-3xl rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+        >
+          {missingHostSession ? (
+            <>
+              No host session for {roomCode} in this tab. The host token lives only in the tab that
+              created the campaign — reopen that tab, or{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="font-bold text-amber-300 underline focus:outline-none focus:ring-2 focus:ring-amber-300"
+              >
+                create a new campaign
+              </button>
+              .
+            </>
+          ) : (
+            <>
+              This tab has no join session for {roomCode}.{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="font-bold text-amber-300 underline focus:outline-none focus:ring-2 focus:ring-amber-300"
+              >
+                Join from the landing page
+              </button>{" "}
+              (name + room code) to receive a player token.
+            </>
+          )}
+        </div>
+      )}
+      {state.connection === "reconnecting" && (
+        <div
+          role="status"
+          data-testid="reconnect-banner"
+          className="mx-auto mt-2 max-w-3xl rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          Connection lost — reconnecting… The room state resyncs automatically (state_snapshot on
+          re-auth).
+        </div>
+      )}
+      {state.connection === "error" && (
+        <div
+          role="alert"
+          data-testid="ws-error-banner"
+          className="mx-auto mt-2 max-w-3xl rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+        >
+          {state.terminalClose?.code === WS_CLOSE.REPLACED ? (
+            <>Signed in on another tab or device — this connection was replaced (4409). Rejoin from the landing page to take a fresh session.</>
+          ) : (
+            <>
+              The server rejected the connection
+              {state.terminalClose ? ` (${state.terminalClose.code}${state.terminalClose.reason ? `: ${state.terminalClose.reason}` : ""})` : ""}
+              {state.authError ? ` — ${state.authError}` : ""}. The token may be invalid or superseded
+              (server restarts invalidate pre-creation join tickets).{" "}
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="font-bold text-amber-300 underline focus:outline-none focus:ring-2 focus:ring-amber-300"
+              >
+                Back to the landing page
+              </button>
+              .
+            </>
+          )}
+        </div>
+      )}
+
       <main className="mx-auto grid max-w-3xl gap-3 px-3 py-3 md:grid-cols-[minmax(0,1fr)_17rem]">
         <section className="min-w-0 space-y-3">
           <NarrationLog lines={state.narration} loader={loader} />
@@ -171,22 +305,34 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
 
           {isPlayer && (
             <div className="space-y-3">
-              <ActionInputBar
-                text={draft.text}
-                quickAction={draft.quickAction}
-                isWhisper={draft.isWhisper}
-                phase={state.phase}
-                onTextChange={setText}
-                onQuickAction={setQuickAction}
-                onWhisperChange={setWhisper}
-              />
-              <LockInTurnButton
-                draft={draft}
-                phase={state.phase}
-                turnNumber={state.turnNumber}
-                lockedInTurn={lockedInTurn}
-                onLockIn={handleLockIn}
-              />
+              {showCharacterBuilder ? (
+                // V6b scope 3: no character yet → the builder IS the action UI
+                // (the server's only character path is create_character, LOBBY-only).
+                <CharacterBuilder
+                  playerName={playerName}
+                  disabledReason={builderBlockedReason}
+                  onCreate={(msg) => send(msg)}
+                />
+              ) : (
+                <>
+                  <ActionInputBar
+                    text={draft.text}
+                    quickAction={draft.quickAction}
+                    isWhisper={draft.isWhisper}
+                    phase={state.phase}
+                    onTextChange={setText}
+                    onQuickAction={setQuickAction}
+                    onWhisperChange={setWhisper}
+                  />
+                  <LockInTurnButton
+                    draft={draft}
+                    phase={state.phase}
+                    turnNumber={state.turnNumber}
+                    lockedInTurn={lockedInTurn}
+                    onLockIn={handleLockIn}
+                  />
+                </>
+              )}
             </div>
           )}
         </section>
@@ -231,7 +377,7 @@ export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameSc
           entities={state.grid?.entities ?? []}
           interactables={state.grid?.interactables ?? []}
           party={state.party}
-          characterId={state.characterId}
+          characterId={myCharacterId}
           reachableTiles={state.reachableTiles}
           phase={state.phase}
           onChoose={handleTileAction}
