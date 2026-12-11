@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from app.content import lorebook
+from app.content import lorebook, module_ingest
 from app.db import database
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -198,3 +198,154 @@ class TestLorebookScan:
             assert row["chunk_count"] == 0
         finally:
             await conn.close()
+
+
+# ---------------------------------------------------------------------------
+# module chunker + ingest (plan §7: ~450-token chunks, ~60 overlap)
+# ---------------------------------------------------------------------------
+
+
+class TestChunker:
+    def test_deterministic_sized_and_indexed(self):
+        text = DUNGEON_MD.read_text(encoding="utf-8")
+        first = module_ingest.chunk_text(text)
+        second = module_ingest.chunk_text(text)
+        assert first == second  # frozen-dataclass equality => deterministic
+        assert len(first) >= 2  # the dungeon fixture spans several chunks
+        assert [c.index for c in first] == list(range(len(first)))
+        for chunk in first:
+            assert module_ingest.estimate_tokens(chunk.text) <= module_ingest.DEFAULT_TARGET_TOKENS
+
+    def test_overlap_is_tail_of_previous_chunk(self):
+        text = DUNGEON_MD.read_text(encoding="utf-8")
+        chunks = module_ingest.chunk_text(text)
+        for prev, cur in zip(chunks, chunks[1:]):
+            tail = module_ingest.tail_of(prev.text, module_ingest.DEFAULT_OVERLAP_TOKENS)
+            if tail:  # overlap is best-effort; it is dropped when it cannot fit
+                assert cur.text.startswith(tail)
+
+    def test_section_headings_tracked(self):
+        chunks = module_ingest.chunk_text(DUNGEON_MD.read_text(encoding="utf-8"))
+        headings = {c.section_heading for c in chunks if c.section_heading}
+        assert headings, "expected at least one chunk under a markdown heading"
+        assert any(h.startswith("Area") for h in headings)
+
+    def test_empty_input(self):
+        assert module_ingest.chunk_text("") == []
+        assert module_ingest.chunk_text("   \n\n  ") == []
+
+    def test_oversized_paragraph_is_hard_split(self):
+        text = "word " * 2000  # ~2500 estimated tokens, one paragraph
+        chunks = module_ingest.chunk_text(text)
+        assert len(chunks) >= 2
+        assert all(module_ingest.estimate_tokens(c.text) <= module_ingest.DEFAULT_TARGET_TOKENS for c in chunks)
+        assert "".join(c.text for c in chunks).split()[:5] == text.split()[:5]
+
+    def test_estimate_tokens_heuristic(self):
+        assert module_ingest.estimate_tokens("") == 0
+        assert module_ingest.estimate_tokens("a") >= 1
+        assert module_ingest.estimate_tokens("x" * 400) == 100
+
+
+class TestModuleIngest:
+    @pytest.mark.asyncio
+    async def test_ingest_dungeon_fixture_end_to_end(self, tmp_path):
+        conn = await _content_conn(tmp_path)
+        try:
+            report = await module_ingest.ingest_module_file(conn, DUNGEON_MD)
+            assert report.chunk_count >= 2
+
+            cur = await conn.execute("SELECT * FROM lore_packs WHERE id = ?", (report.pack_id,))
+            pack = await cur.fetchone()
+            assert pack["pack_type"] == "adventure_module"
+            assert pack["chunk_count"] == report.chunk_count
+            assert pack["source_filename"] == "sample_one_page_dungeon.md"
+            assert pack["title"]
+
+            cur = await conn.execute(
+                "SELECT chunk_index, content, section_heading, embedding "
+                "FROM lore_chunks WHERE lore_pack_id = ? ORDER BY chunk_index",
+                (report.pack_id,),
+            )
+            rows = await cur.fetchall()
+            assert len(rows) == report.chunk_count
+            assert [r["chunk_index"] for r in rows] == list(range(report.chunk_count))
+            # v1 has no embeddings (M6 RAG = phase 2): empty-BLOB placeholders.
+            assert all(bytes(r["embedding"]) == b"" for r in rows)
+            joined = " ".join(r["content"] for r in rows)
+            assert "thirteen" in joined.lower()
+            assert any(r["section_heading"] for r in rows)
+        finally:
+            await conn.close()
+
+    @pytest.mark.asyncio
+    async def test_reingest_is_idempotent(self, tmp_path):
+        conn = await _content_conn(tmp_path)
+        try:
+            r1 = await module_ingest.ingest_module_file(conn, DUNGEON_MD)
+            r2 = await module_ingest.ingest_module_file(conn, DUNGEON_MD)
+            assert r1.pack_id == r2.pack_id  # content-hash id => stable
+            assert r1.chunk_count == r2.chunk_count
+            cur = await conn.execute(
+                "SELECT COUNT(*) AS n FROM lore_chunks WHERE lore_pack_id = ?", (r1.pack_id,)
+            )
+            assert (await cur.fetchone())["n"] == r1.chunk_count
+        finally:
+            await conn.close()
+
+    @pytest.mark.asyncio
+    async def test_txt_ingest(self, tmp_path):
+        conn = await _content_conn(tmp_path)
+        try:
+            src = tmp_path / "notes.txt"
+            src.write_text("The lighthouse keeper keeps a ledger of debts. " * 40, encoding="utf-8")
+            report = await module_ingest.ingest_module_file(conn, src)
+            assert report.chunk_count == 1
+            cur = await conn.execute(
+                "SELECT content FROM lore_chunks WHERE lore_pack_id = ?", (report.pack_id,)
+            )
+            assert "ledger of debts" in (await cur.fetchone())["content"]
+        finally:
+            await conn.close()
+
+    @pytest.mark.asyncio
+    async def test_pdf_ingest_with_mocked_pypdf(self, tmp_path, monkeypatch):
+        """PDF text extraction is mocked (no live PDF fixture; pypdf API stable)."""
+
+        class _FakePage:
+            def __init__(self, text):
+                self._text = text
+
+            def extract_text(self):
+                return self._text
+
+        class _FakeReader:
+            def __init__(self, path):
+                self.pages = [
+                    _FakePage("Chapter One: The Drowned Choir sings at dusk."),
+                    _FakePage("Chapter Two: The bell rope is silver and cold."),
+                ]
+
+        monkeypatch.setattr("pypdf.PdfReader", _FakeReader)
+        conn = await _content_conn(tmp_path)
+        try:
+            src = tmp_path / "module.pdf"
+            src.write_bytes(b"%PDF-1.4 fake")  # content irrelevant — reader is faked
+            report = await module_ingest.ingest_module_file(conn, src)
+            assert report.chunk_count >= 1
+            cur = await conn.execute(
+                "SELECT content FROM lore_chunks WHERE lore_pack_id = ? ORDER BY chunk_index",
+                (report.pack_id,),
+            )
+            rows = await cur.fetchall()
+            joined = " ".join(row["content"] for row in rows)
+            assert "Drowned Choir" in joined
+            assert "silver and cold" in joined
+        finally:
+            await conn.close()
+
+    def test_chunk_file_dispatches_on_suffix(self, tmp_path):
+        md = tmp_path / "a.md"
+        md.write_text("# H\n\nBody text here.", encoding="utf-8")
+        chunks = module_ingest.chunk_file(md)
+        assert chunks and chunks[0].section_heading == "H"
