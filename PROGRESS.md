@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-11 (P0–P2 complete — 254 backend tests green, frontend build/Vitest/Playwright green, content.db populated; **P3 V5 ∥ V6 dispatched**)._
+_Last updated: 2026-12-11 (**P0–P3 complete** — backend 303 tests green (hub/state machine/time machine/REST), frontend build+111 vitest+10 Playwright green; **P4 V7 dispatched** — sequential mode, box at ~1.4 GB free RAM)._
 
 ## v1 scope (MVP cut — REVIEW.md §4bis / §2c Q8)
 
@@ -25,8 +25,8 @@ v1 = **M1–M5 + text-only mobile grid (M8-lite)**:
 | P0 | V0.4 | Strata probes (`/health` `/slots` `/status`, streaming, JSON mode, thinking) → `docs/strata-capabilities.md` | probe report | ✅ done (2026-12-11, commit `bb3813c`) — key: `reasoning_effort:"none"` = thinking off; `thinking_budget_tokens` int-only (0 = no cap); JSON mode grammar-enforced (502 on truncation); queuing not 503 under contention |
 | P1 | V1 ∥ V2 | M1 schemas/repos/rules/clocks ∥ M2 grid/BFS/FoW/digest | `test_rules.py` ∥ `test_grid.py` | ✅ done (2026-12-11) — V1: schema.sql/content_schema.sql/database.py/repositories.py/rules.py/clocks.py + 46 tests (f8eabc6/451ea28/a154873); V2: grid.py (1544 lines: seed-deterministic gen/BFS/FoW/trap-stop/digest) + 57 tests (fe39161); full suite **196 passed** |
 | P2 | V3 ∥ V4 | M3 content packs ∥ M8-lite foundation (manifest + SVGs + socket mock) | `test_content_packs.py` + populated content.db ∥ Vite build + Playwright smoke | **V3 ✅ done (2026-12-11)** — `app/content/{lorebook,module_ingest,oracles,srd_sync,srd_lookup}.py` + CLI `scripts/{sync_content_packs,ingest_module}.py`; 58 gate tests green, full suite **254 passed**; content.db populated live (325 creatures / 319 spells / 499 items via Open5e v2 `srd-2014`, 86 Datasworn oracle tables); ∥ **V4 ✅ done (2026-12-11)** — manifest + 34 original placeholder SVGs + assetLoader w/ procedural fallback + useGameSocket/mock feed + Landing + Host/Player screens (959415a…0550ae9); build ✓ 252.73 kB, Vitest 51/51, Playwright 7/7 |
-| P3 | V5 ∥ V6 | M4 ws hub/state machine/time machine ∥ M8-lite screens vs mock feed | `test_state_machine.py` ∥ Playwright flow test | ⏳ dispatched (2026-12-11) |
-| P4 | V7 ∥ V6b | M5 LLM client + worldgen (live strata) ∥ frontend polish | live campaign-gen proof ∥ Playwright | ⏳ pending |
+| P3 | V5 ∥ V6 | M4 ws hub/state machine/time machine ∥ M8-lite screens vs mock feed | `test_state_machine.py` ∥ Playwright flow test | ✅ done (2026-12-11) — V5: state_machine.py + ws/hub.py (frozen D3 handshake, token rotation, R3 wire non-leak) + REST create/join/bootstrap + llm_seam.py (injectable LLMClient + Fake); 303 tests green (926a110/585d55b/51857e4); ∥ V6: TileActionSheet/ActionInputBar/LockInTurnButton/DiceRoller wired + host drawer + causal rewind splice + e2e flow spec; build ✓ 269 kB, Vitest 111/111, Playwright 10/10 (06b99d4…5d94abf) |
+| P4 | V7 ∥ V6b | M5 LLM client + worldgen (live strata) ∥ frontend polish | live campaign-gen proof ∥ Playwright | ⏳ V7 dispatched (sequential — RAM pressure); V6b next |
 | P5 | V8 | M8-lite integration: mkcert certs + HTTPS serve + 2-phone LAN test | 2-phone join/move/d20/rewind flow | ⏳ pending |
 | P6 | V9 | v1 acceptance: slot-aware orchestrator proof vs game server; phase-2 backlog | proof artifact; backlog committed | ⏳ pending |
 
