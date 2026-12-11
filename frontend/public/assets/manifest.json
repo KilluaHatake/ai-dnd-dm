@@ -1,1 +1,271 @@
-{}
+{
+  "manifest_version": 1,
+  "_docs": "Schema + palette conventions: see README.md in this directory. Licensing/attribution: ATTRIBUTIONS.md. All current files are project-original placeholder SVGs (REVIEW.md Q5); real art swaps in later without code changes (plan §5A).",
+  "conventions": {
+    "backdrop_viewbox": "0 0 1600 900",
+    "token_viewbox": "0 0 64 64",
+    "id_scheme": "backdrops '{biome}_{mood}'; portraits 'portrait_{slug}'; sprites 'sprite_{slug}'; icons 'icon_{slug}'",
+    "placeholder_note": "placeholder=true means the file is a self-authored stand-in; a future real asset keeps the same manifest key and only replaces 'file'."
+  },
+  "backdrops": {
+    "dungeon_corridor_tense": {
+      "file": "backdrops/dungeon_corridor_tense.svg",
+      "biome": "dungeon",
+      "mood": "tense",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    },
+    "dungeon_corridor_calm": {
+      "file": "backdrops/dungeon_corridor_calm.svg",
+      "biome": "dungeon",
+      "mood": "calm",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    },
+    "tavern_calm": {
+      "file": "backdrops/tavern_calm.svg",
+      "biome": "tavern",
+      "mood": "calm",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    },
+    "tavern_tense": {
+      "file": "backdrops/tavern_tense.svg",
+      "biome": "tavern",
+      "mood": "tense",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    },
+    "ruins_boss": {
+      "file": "backdrops/ruins_boss.svg",
+      "biome": "ruins",
+      "mood": "boss",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    },
+    "ruins_calm": {
+      "file": "backdrops/ruins_calm.svg",
+      "biome": "ruins",
+      "mood": "calm",
+      "width": 1600,
+      "height": 900,
+      "placeholder": true
+    }
+  },
+  "portraits": {
+    "portrait_fighter": {
+      "file": "portraits/portrait_fighter.svg",
+      "initials": "F",
+      "color": "#b91c1c",
+      "label": "Fighter",
+      "placeholder": true
+    },
+    "portrait_rogue": {
+      "file": "portraits/portrait_rogue.svg",
+      "initials": "R",
+      "color": "#475569",
+      "label": "Rogue",
+      "placeholder": true
+    },
+    "portrait_wizard": {
+      "file": "portraits/portrait_wizard.svg",
+      "initials": "W",
+      "color": "#7c3aed",
+      "label": "Wizard",
+      "placeholder": true
+    },
+    "portrait_cleric": {
+      "file": "portraits/portrait_cleric.svg",
+      "initials": "C",
+      "color": "#ca8a04",
+      "label": "Cleric",
+      "placeholder": true
+    },
+    "portrait_blacksmith": {
+      "file": "portraits/portrait_blacksmith.svg",
+      "initials": "B",
+      "color": "#ea580c",
+      "label": "Blacksmith",
+      "placeholder": true
+    },
+    "portrait_merchant": {
+      "file": "portraits/portrait_merchant.svg",
+      "initials": "M",
+      "color": "#15803d",
+      "label": "Merchant",
+      "placeholder": true
+    },
+    "portrait_guard": {
+      "file": "portraits/portrait_guard.svg",
+      "initials": "G",
+      "color": "#1d4ed8",
+      "label": "Guard",
+      "placeholder": true
+    }
+  },
+  "sprites": {
+    "sprite_fighter": {
+      "file": "sprites/sprite_fighter.svg",
+      "kind": "hero",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_rogue": {
+      "file": "sprites/sprite_rogue.svg",
+      "kind": "hero",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_wizard": {
+      "file": "sprites/sprite_wizard.svg",
+      "kind": "hero",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_cleric": {
+      "file": "sprites/sprite_cleric.svg",
+      "kind": "hero",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_goblin": {
+      "file": "sprites/sprite_goblin.svg",
+      "kind": "creature",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_skeleton": {
+      "file": "sprites/sprite_skeleton.svg",
+      "kind": "creature",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_chest": {
+      "file": "sprites/sprite_chest.svg",
+      "kind": "prop",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_door": {
+      "file": "sprites/sprite_door.svg",
+      "kind": "prop",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    },
+    "sprite_torch": {
+      "file": "sprites/sprite_torch.svg",
+      "kind": "prop",
+      "sheet": null,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "placeholder": true
+    }
+  },
+  "icons": {
+    "icon_sword": {
+      "file": "icons/icon_sword.svg",
+      "placeholder": true
+    },
+    "icon_shield": {
+      "file": "icons/icon_shield.svg",
+      "placeholder": true
+    },
+    "icon_potion": {
+      "file": "icons/icon_potion.svg",
+      "placeholder": true
+    },
+    "icon_footprints": {
+      "file": "icons/icon_footprints.svg",
+      "placeholder": true
+    },
+    "icon_dice": {
+      "file": "icons/icon_dice.svg",
+      "placeholder": true
+    },
+    "icon_scroll": {
+      "file": "icons/icon_scroll.svg",
+      "placeholder": true
+    },
+    "icon_heart": {
+      "file": "icons/icon_heart.svg",
+      "placeholder": true
+    },
+    "icon_chest": {
+      "file": "icons/icon_chest.svg",
+      "placeholder": true
+    },
+    "icon_door": {
+      "file": "icons/icon_door.svg",
+      "placeholder": true
+    },
+    "icon_torch": {
+      "file": "icons/icon_torch.svg",
+      "placeholder": true
+    },
+    "icon_trap": {
+      "file": "icons/icon_trap.svg",
+      "placeholder": true
+    },
+    "icon_shrine": {
+      "file": "icons/icon_shrine.svg",
+      "placeholder": true
+    }
+  }
+}
