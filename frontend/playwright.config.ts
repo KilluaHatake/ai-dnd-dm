@@ -22,6 +22,10 @@ const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  // V8: served.spec.ts runs against the single-origin SERVED stack under its
+  // own config (playwright.served.config.ts) — excluded here so the default
+  // dev-stack suite (uvicorn + vite preview) stays at 11 tests.
+  testIgnore: "served.spec.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
