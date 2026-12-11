@@ -573,9 +573,9 @@ class Hub:
         ``WORLD_GEN``/``NARRATING`` phase frames already cover the wait).
         ``room.lock`` keeps it serialized against other machine mutations.
         Failures are logged and swallowed (the frozen set has no error
-        channel — OQ3); a failed worldgen leaves the campaign in
-        ``WORLD_GEN`` — the v1 world persist is not transactional, so
-        rollback/retry is a flagged follow-up, not a hub improvisation."""
+        channel — OQ3); since V9 the machine rolls a failed worldgen back
+        to LOBBY (phase revert + transactional world persist), so the host
+        can simply retry ``start_campaign``."""
         async with room.lock:
             try:
                 await room.machine.start_campaign(
@@ -586,7 +586,7 @@ class Hub:
                 return
             except Exception:
                 log.exception(
-                    "start_campaign failed — campaign left in WORLD_GEN (no frozen error channel)"
+                    "start_campaign failed — rolled back to LOBBY; host may retry (no frozen error channel)"
                 )
                 return
             await self._rebind_oracle_roller(room)

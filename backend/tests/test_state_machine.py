@@ -22,6 +22,7 @@ Coverage (task V5 item 7):
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -341,6 +342,86 @@ async def test_worldgen_persists_full_world(tmp_path):
         "WORLD_GEN", "NARRATING", "COLLECTING_ACTIONS",
     ]
     assert env.sink.snapshot_calls >= 1
+
+
+class _WorldgenFailLLM(FakeLLMClient):
+    """FakeLLMClient whose worldgen raises while ``fail`` is set (V9 gate)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    async def generate_worldgen(self, context, *, thinking="default"):
+        self.worldgen_calls.append(context)
+        if self.fail:
+            raise RuntimeError("strata: slot lease expired")
+        return await super().generate_worldgen(context, thinking=thinking)
+
+
+async def _count_rows(conn, table: str, campaign_id: str) -> int:
+    rows = await repos._fetch_all(
+        conn, f"SELECT COUNT(*) AS n FROM {table} WHERE campaign_id = ?", (campaign_id,)
+    )
+    return int(rows[0]["n"])
+
+
+@pytest.mark.asyncio
+async def test_worldgen_llm_failure_reverts_to_lobby_and_allows_retry(tmp_path):
+    """V9 (V7 flag): a failed worldgen LLM call must not strand the campaign
+    in WORLD_GEN — the phase reverts to LOBBY and no world rows are written,
+    so the host can retry start_campaign."""
+    llm = _WorldgenFailLLM()
+    env = await _make_env(tmp_path, llm=llm)
+    with pytest.raises(RuntimeError, match="slot lease expired"):
+        await env.machine.start_campaign()
+
+    campaign = await repos.get_campaign(env.conn, env.campaign_id)
+    assert campaign["phase"] == "LOBBY"
+    assert campaign["title"] == "Pre-world"  # untouched
+    for table in ("factions", "locations", "grid_entities", "npcs", "quests", "world_clocks"):
+        assert await _count_rows(env.conn, table, env.campaign_id) == 0
+
+    # Retry after the seam recovers: worldgen completes normally.
+    llm.fail = False
+    await env.machine.start_campaign()
+    campaign = await repos.get_campaign(env.conn, env.campaign_id)
+    assert campaign["phase"] == "COLLECTING_ACTIONS"
+    assert campaign["title"] == "The Shattered Crown"
+    assert await _count_rows(env.conn, "factions", env.campaign_id) == 3
+
+
+@pytest.mark.asyncio
+async def test_worldgen_persistence_failure_rolls_back_cleanly(tmp_path, monkeypatch):
+    """V9 (V7 flag): worldgen persistence is transactional — a mid-write DB
+    failure ROLLBACKs every world row (no partial factions/locations/grid) and
+    the phase reverts to LOBBY, so retry starts from a clean campaign."""
+    env = await _make_env(tmp_path)
+    real_create_faction = repos.create_faction
+    calls = {"n": 0}
+
+    async def flaky(conn, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        return await real_create_faction(conn, **kwargs)
+
+    monkeypatch.setattr(repos, "create_faction", flaky)
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        await env.machine.start_campaign()
+
+    campaign = await repos.get_campaign(env.conn, env.campaign_id)
+    assert campaign["phase"] == "LOBBY"
+    assert campaign["title"] == "Pre-world"  # title write rolled back too
+    for table in ("factions", "locations", "grid_entities", "npcs", "quests", "world_clocks"):
+        assert await _count_rows(env.conn, table, env.campaign_id) == 0
+
+    # Retry with the DB healthy: full worldgen, exactly one set of rows.
+    monkeypatch.undo()
+    await env.machine.start_campaign()
+    campaign = await repos.get_campaign(env.conn, env.campaign_id)
+    assert campaign["phase"] == "COLLECTING_ACTIONS"
+    assert await _count_rows(env.conn, "factions", env.campaign_id) == 3
+    assert await _count_rows(env.conn, "locations", env.campaign_id) == 5
 
 
 @pytest.mark.asyncio

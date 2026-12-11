@@ -56,6 +56,9 @@ from app.ai.schemas import (
     AdjudicationResult,
     Mutation,
     RequiredCheck,
+    WorldGen0A,
+    WorldGen0B,
+    WorldGen0C,
 )
 from app.content import lorebook, oracles
 from app.db import repositories as repos
@@ -486,22 +489,11 @@ class TurnStateMachine:
         return token_color
 
     # -- worldgen (LOBBY → WORLD_GEN → NARRATING → COLLECTING_ACTIONS) -----------
-
-    async def start_campaign(self, *, theme_prompt: str | None = None,
-                             lore_pack_id: str | None = None) -> None:
-        """Host ``start_campaign``: run the Pass-0 seam, persist the world,
-        generate the starting grid, stream the opening narration (plan §8/§9)."""
-        campaign = await self._campaign()
-        if campaign["phase"] != "LOBBY":
-            raise InvalidPhaseError("start_campaign is only allowed from LOBBY")
-
-        await self._set_phase("WORLD_GEN")
-        bundle = await self.llm.generate_worldgen(
-            WorldGenContext(theme_prompt=theme_prompt, lore_pack_id=lore_pack_id)
-        )
-        seed = secrets.randbelow(2**31)
-        gen0a, gen0b, gen0c = bundle.pass_0a, bundle.pass_0b, bundle.pass_0c
-
+    async def _persist_worldgen(
+        self, gen0a: WorldGen0A, gen0b: WorldGen0B, gen0c: WorldGen0C, seed: int
+    ) -> None:
+        """ALL worldgen persistence (V9 — extracted verbatim from
+        ``start_campaign`` so the caller can run it inside ONE transaction)."""
         await repos.update_campaign(
             self.conn,
             self.campaign_id,
@@ -652,6 +644,48 @@ class TurnStateMachine:
                     else None
                 ),
             )
+
+    async def start_campaign(self, *, theme_prompt: str | None = None,
+                             lore_pack_id: str | None = None) -> None:
+        """Host ``start_campaign``: run the Pass-0 seam, persist the world,
+        generate the starting grid, stream the opening narration (plan §8/§9)."""
+        campaign = await self._campaign()
+        if campaign["phase"] != "LOBBY":
+            raise InvalidPhaseError("start_campaign is only allowed from LOBBY")
+
+        await self._set_phase("WORLD_GEN")
+        try:
+            bundle = await self.llm.generate_worldgen(
+                WorldGenContext(theme_prompt=theme_prompt, lore_pack_id=lore_pack_id)
+            )
+        except Exception:
+            # V9 (V7 flag): a worldgen failure must not strand the campaign in
+            # WORLD_GEN — roll the phase back so the host can retry
+            # start_campaign. No world rows exist yet: the LLM call is the
+            # only thing that has run (the phase write is the only persist).
+            await self._set_phase("LOBBY")
+            raise
+
+        seed = secrets.randbelow(2**31)
+        gen0a, gen0b, gen0c = bundle.pass_0a, bundle.pass_0b, bundle.pass_0c
+
+        # V9 (V7 flag): ALL world persistence runs inside ONE transaction
+        # (same pattern as the time machine — repositories.
+        # capture_turn_snapshot/restore_turn_snapshot): a mid-write failure
+        # ROLLBACKs to the pre-worldgen row — no partial factions/locations/
+        # grid/NPCs/quests/clocks — and the phase rolls back to LOBBY, so a
+        # retry starts from a clean campaign.
+        await self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            await self._persist_worldgen(gen0a, gen0b, gen0c, seed)
+        except Exception:
+            try:
+                await self.conn.execute("ROLLBACK")
+            except Exception:  # pragma: no cover — only if BEGIN itself failed
+                pass
+            await self._set_phase("LOBBY")
+            raise
+        await self.conn.execute("COMMIT")
 
         # Opening narration (Pass 0C) streams as GM chunks, then collection
         # opens. v1 is text-only: no audio queue exists, so NARRATING unlocks
