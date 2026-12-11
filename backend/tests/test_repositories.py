@@ -418,7 +418,9 @@ async def test_hp_and_clock_writes_clamp_defensively(tmp_path):
 
         await repos.update_world_clock(conn, "clock_1", segments_filled=99)
         clock = await repos.get_world_clock(conn, "clock_1")
-        assert clock["segments_filled"] == 6 and clock["is_triggered"] is True
+        # clamp to segments_total; is_triggered is NOT auto-derived (firing is
+        # owned by engine/clocks.fire_due_clocks — plan §9).
+        assert clock["segments_filled"] == 6 and clock["is_triggered"] is False
     finally:
         await conn.close()
 

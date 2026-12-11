@@ -866,21 +866,19 @@ async def update_world_clock(
     segments_filled: int | None = None,
     is_triggered: int | None = None,
 ) -> None:
-    """Tick a clock; ``segments_filled`` is clamped ``0..segments_total``.
+    """Persist clock state; ``segments_filled`` is clamped ``0..segments_total``.
 
-    When ``segments_filled`` is given without an explicit ``is_triggered``,
-    triggered state follows fill (``filled >= total``) — a rewind that lowers
-    fill un-triggers the clock, which is what regenerate wants.
+    ``is_triggered`` is NOT auto-derived from fill: the firing transition (mark
+    + Pass-2 injection of ``trigger_description``) is owned by
+    ``engine/clocks.fire_due_clocks`` (plan §9). Pass ``is_triggered`` only for
+    explicit overrides (e.g. a regenerate that un-fires a clock).
     """
     row = await _fetch_one(conn, "SELECT segments_total, is_triggered FROM world_clocks WHERE id = ?", (clock_id,))
     if row is None:
         raise NotFoundError(f"world clock {clock_id!r} not found")
     updates: dict[str, Any] = {}
     if segments_filled is not None:
-        clamped = max(0, min(int(row["segments_total"]), int(segments_filled)))
-        updates["segments_filled"] = clamped
-        if is_triggered is None:
-            updates["is_triggered"] = 1 if clamped >= int(row["segments_total"]) else 0
+        updates["segments_filled"] = max(0, min(int(row["segments_total"]), int(segments_filled)))
     if is_triggered is not None:
         updates["is_triggered"] = int(bool(is_triggered))
     if updates:
