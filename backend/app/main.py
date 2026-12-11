@@ -1,16 +1,76 @@
 """FastAPI application entrypoint.
 
-v1 scaffold (V0.1): minimal app with a health endpoint only. The WS hub
-router, static mount and lifespan hooks land with later waves (M4/V5,
-M8-lite/V8) per docs/local_ai_dnd_architecture_plan.md §3.
+V5/M4: the REST campaign lifecycle (``app/api/campaigns.py``) and the WS hub
+(``app/ws/hub.py``) wire over ONE shared ``campaigns.db`` connection (v1 is
+single-process — plan §3; SQLite WAL + busy_timeout covers contention). The
+LLM is INJECTED: ``FakeLLMClient`` by default (deterministic, network-free —
+V7 swaps the real slot-aware strata client behind the ``llm_seam.LLMClient``
+protocol; see ``app/ai/llm_seam.py`` module docstring for the V7 obligations).
+
+``app = create_app()`` at module bottom keeps the V0.1 module-level handle
+(scripts/, the V9 orchestrator proof, ``tests/test_smoke.py``). Tests build
+isolated apps via ``create_app(campaigns_db_path=tmp_path/...)`` — no shared
+state, no network, no real LLM.
 """
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 
-app = FastAPI(title="AI D&D DM", version="0.1.0")
+from app.ai.llm_seam import FakeLLMClient, LLMClient
+from app.api.campaigns import router as campaigns_router
+from app.api.sessions import JoinTokenStore
+from app.config import settings
+from app.db import database
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Liveness probe (used by scripts/ and the V9 orchestrator proof)."""
-    return {"status": "ok"}
+def create_app(
+    *,
+    campaigns_db_path: str | Path | None = None,
+    llm_client: LLMClient | None = None,
+) -> FastAPI:
+    """Build the app. ``campaigns_db_path=None`` → ``settings.DB_PATH``
+    (``./data/campaigns.db``, repo-root relative)."""
+    db_path = campaigns_db_path if campaigns_db_path is not None else settings.DB_PATH
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        conn = await database.init_campaigns_db(db_path)
+        app.state.campaigns_conn = conn
+        app.state.join_tokens = JoinTokenStore()
+        # Imported lazily: the hub pulls in the engine + snapshot layers;
+        # keeping the import inside the factory keeps `create_app` cheap and
+        # avoids any import cycle between app.api and app.ws.
+        from app.ws.hub import Hub
+
+        app.state.hub = Hub(
+            conn,
+            join_tokens=app.state.join_tokens,
+            llm=llm_client if llm_client is not None else FakeLLMClient(),
+        )
+        try:
+            yield
+        finally:
+            await app.state.hub.shutdown()
+            await conn.close()
+
+    app = FastAPI(title="AI D&D DM", version="0.5.0", lifespan=lifespan)
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        """Liveness probe (used by scripts/ and the V9 orchestrator proof)."""
+        return {"status": "ok"}
+
+    app.include_router(campaigns_router)
+
+    from app.ws.hub import websocket_endpoint
+
+    app.add_api_websocket_route("/ws/{room_code}", websocket_endpoint)
+    return app
+
+
+app = create_app()
