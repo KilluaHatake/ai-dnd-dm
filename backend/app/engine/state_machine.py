@@ -1098,14 +1098,13 @@ class TurnStateMachine:
         )
         await self.sink.emit_grid_update(update, reachable=reachable)
 
-    async def _emit_opening_grid_update(self) -> None:
-        """V8 (V6b gap #1): opening reachability frame after worldgen.
+    async def build_opening_grid_update(self) -> tuple[GridUpdateMessage, dict[str, list[Point]]]:
+        """V9: build the opening reachability frame WITHOUT emitting.
 
-        Rebuilds the freshly persisted grid and hands each living player
-        their own BFS reachables through the SAME personalized sink path as
-        turn resolution (host copy gets ``[]``, hidden entities filtered).
-        The frame is a pure reachability signal: no token moves, reveals or
-        interactable changes have happened yet (turn_number 0)."""
+        The hub uses this for the late-joiner re-emit (one personalized
+        socket); ``_emit_opening_grid_update`` broadcasts it after worldgen.
+        Pure reachability signal: no token moves, reveals or interactable
+        changes (turn_number 0)."""
         campaign = await self._campaign()
         loc = await repos.get_location(self.conn, campaign["current_location_id"])
         grid = await self._load_grid(loc)
@@ -1115,15 +1114,22 @@ class TurnStateMachine:
                 grid, (int(char["pos_x"]), int(char["pos_y"])), int(char["move_range"])
             )
             reachable[str(char["character_id"])] = [Point(x=x, y=y) for x, y in sorted(tiles)]
-        await self.sink.emit_grid_update(
-            GridUpdateMessage(
-                turn_number=0,
-                token_moves=[],
-                revealed_tiles=[],
-                interactables_updated=[],
-            ),
-            reachable=reachable,
+        update = GridUpdateMessage(
+            turn_number=0,
+            token_moves=[],
+            revealed_tiles=[],
+            interactables_updated=[],
         )
+        return update, reachable
+
+    async def _emit_opening_grid_update(self) -> None:
+        """V8 (V6b gap #1): opening reachability frame after worldgen.
+
+        Each living player gets their own BFS reachables through the SAME
+        personalized sink path as turn resolution (host copy gets ``[]``,
+        hidden entities filtered)."""
+        update, reachable = await self.build_opening_grid_update()
+        await self.sink.emit_grid_update(update, reachable=reachable)
 
     async def _emit_narration(self, text: str, *, turn_number: int) -> None:
         for chunk in _chunk_text(text):

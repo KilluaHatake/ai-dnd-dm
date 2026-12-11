@@ -439,6 +439,67 @@ def test_grid_update_reachable_tiles_are_personalized(tmp_path) -> None:
                 assert grid_h["reachable_tiles"] == []  # host TV gets none
 
 
+def test_late_joiner_gets_opening_grid_update(tmp_path) -> None:
+    """V9 (V8 flag): a player authing AFTER worldgen (phase ≥ COLLECTING_ACTIONS)
+    gets the opening personalized ``grid_update`` right after their auth
+    snapshot — otherwise mid-session joiners never see move highlights (the
+    frame only fires at worldgen close + turn resolution)."""
+    with _client(tmp_path) as client:
+        room = _create(client)
+        join = _join(client, room["room_code"], "Ada")
+        with client.websocket_connect(f"/ws/{room['room_code']}") as host_ws:
+            _auth_host(host_ws, room["host_token"])
+            with client.websocket_connect(f"/ws/{room['room_code']}") as p1:
+                _auth_player(p1, join["player_token"])
+                _create_character(p1)
+                snap, _ = _drain(p1, lambda m: m["type"] == "state_snapshot" and m["party"])
+                char_id = next(c["character_id"] for c in snap["party"])
+                _start_campaign_and_wait(host_ws)
+        # p1 gone (phone slept). A LATE JOINER re-auths mid-session.
+        with client.websocket_connect(f"/ws/{room['room_code']}") as p2:
+            p2.send_json(
+                {"type": "auth", "role": "player",
+                 "player_token": _current_token(tmp_path, char_id)}
+            )
+            res = p2.receive_json()
+            assert res["ok"] is True and res["character_id"] == char_id
+            snap = p2.receive_json()
+            assert snap["type"] == "state_snapshot"
+            grid = p2.receive_json()
+            assert grid["type"] == "grid_update"  # the re-emit, right after the snapshot
+            assert grid["turn_number"] == 0
+            assert grid["token_moves"] == []  # pure reachability signal
+            assert len(grid["reachable_tiles"]) > 0  # personalized move highlights
+
+
+def test_lobby_auth_has_no_grid_update_reemit(tmp_path) -> None:
+    """Phase gate (V9): pre-worldgen auth gets the snapshot only — the
+    re-emit is COLLECTING_ACTIONS+ (there is no grid in LOBBY yet)."""
+    with _client(tmp_path) as client:
+        room = _create(client)
+        join = _join(client, room["room_code"], "Ada")
+        with client.websocket_connect(f"/ws/{room['room_code']}") as p1:
+            p1.send_json(
+                {"type": "auth", "role": "player", "player_token": join["player_token"]}
+            )
+            res = p1.receive_json()
+            assert res["ok"] is True
+            snap = p1.receive_json()
+            assert snap["type"] == "state_snapshot"
+            # The create_character ack snapshot is the next frame — no
+            # grid_update may appear in between (the re-emit is phase-gated).
+            _create_character(p1)
+            frames: list[dict[str, Any]] = []
+            for _ in range(40):
+                msg = p1.receive_json()
+                frames.append(msg)
+                if msg["type"] == "state_snapshot" and msg.get("party"):
+                    break
+            else:
+                raise AssertionError("create_character ack snapshot never arrived")
+            assert not any(f["type"] == "grid_update" for f in frames)
+
+
 def _current_token(tmp_path, char_id: str) -> str:
     con = _conn(tmp_path)
     try:

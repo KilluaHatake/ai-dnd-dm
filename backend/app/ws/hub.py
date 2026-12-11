@@ -107,6 +107,13 @@ HOST_ONLY_TYPES = frozenset(
 )
 #: Message types restricted to player role.
 PLAYER_ONLY_TYPES = frozenset({"create_character", "confirm_action", "submit_dice_roll"})
+#: V9 (V8 flag): phases from COLLECTING_ACTIONS onward — a player authing in
+#: any of these still needs move highlights (the opening grid_update already
+#: fired without them). LOBBY/WORLD_GEN/NARRATING: no grid yet or actions not
+#: open — the auth snapshot suffices.
+_LATE_JOIN_PHASES = frozenset(
+    {"COLLECTING_ACTIONS", "ADJUDICATING", "ROLLING_DICE", "RESOLVING"}
+)
 
 
 def _oracle_seed(campaign: Mapping[str, Any] | None) -> int | None:
@@ -204,17 +211,30 @@ class HubBroadcastSink:
         for sock in list(self._room.sockets):
             if not sock.authenticated or sock.dead:
                 continue
-            if sock.role == "host":
-                await sock.send(update.model_copy(update={"reachable_tiles": []}))
-                continue
-            # Player copy: own reachable tiles; hidden-entity moves dropped.
-            own = reachable.get(sock.character_id or "", [])
-            visible = [m for m in update.token_moves if m.entity_id not in hidden]
-            await sock.send(
-                update.model_copy(
-                    update={"reachable_tiles": list(own), "token_moves": visible}
-                )
-            )
+            await sock.send(self._personalized_copy(sock, update, hidden, reachable))
+
+    async def emit_grid_update_to(
+        self, sock: ClientSocket, update: GridUpdateMessage,
+        *, reachable: Mapping[str, Sequence[Any]],
+    ) -> None:
+        """Single-socket personalized copy — V9 late-joiner re-emit."""
+        if not sock.authenticated or sock.dead:
+            return
+        hidden = await self._hub.hidden_entity_ids(self._room)
+        await sock.send(self._personalized_copy(sock, update, hidden, reachable))
+
+    def _personalized_copy(
+        self, sock: ClientSocket, update: GridUpdateMessage,
+        hidden: set[str], reachable: Mapping[str, Sequence[Any]],
+    ) -> GridUpdateMessage:
+        if sock.role == "host":
+            return update.model_copy(update={"reachable_tiles": []})
+        # Player copy: own reachable tiles; hidden-entity moves dropped.
+        own = reachable.get(sock.character_id or "", [])
+        visible = [m for m in update.token_moves if m.entity_id not in hidden]
+        return update.model_copy(
+            update={"reachable_tiles": list(own), "token_moves": visible}
+        )
 
     async def emit_snapshot(self) -> None:
         for sock in list(self._room.sockets):
@@ -375,6 +395,7 @@ class Hub:
         await sock.send(AuthResultMessage(ok=True, role="player"))
         sink = HubBroadcastSink(self, room)
         await sink.emit_snapshot_to(sock)
+        await self._late_join_grid_update(room, sock)
         return True
 
     async def _find_character(
@@ -419,10 +440,24 @@ class Hub:
             await old.close(CLOSE_REPLACED, "replaced")
         sink = HubBroadcastSink(self, room)
         await sink.emit_snapshot_to(sock)
+        await self._late_join_grid_update(room, sock)
 
     async def _auth_fail(self, sock: ClientSocket, error: str) -> None:
         await sock.send(AuthResultMessage(ok=False, error=error))  # type: ignore[arg-type]
         await sock.close(CLOSE_AUTH_FAILED, error)
+
+    async def _late_join_grid_update(self, room: Room, sock: ClientSocket) -> None:
+        """V9 (V8 flag): a player authing mid-session (phase ≥ COLLECTING_ACTIONS)
+        would otherwise miss the opening ``grid_update`` — it fires at worldgen
+        close and turn resolution only — and never see move highlights.
+        Re-emit the opening reachability frame to THAT socket only."""
+        campaign = await self.campaign_row(room)
+        if not campaign or campaign.get("phase") not in _LATE_JOIN_PHASES:
+            return
+        update, reachable = await room.machine.build_opening_grid_update()
+        await HubBroadcastSink(self, room).emit_grid_update_to(
+            sock, update, reachable=reachable
+        )
 
     # -- dispatch (authenticated frames) ----------------------------------------
 
