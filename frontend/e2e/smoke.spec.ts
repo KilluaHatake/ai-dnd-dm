@@ -8,6 +8,10 @@
  *
  * The server lifecycle is owned by playwright.config.ts webServer (vite
  * preview on dist) — never start a dev server by hand for these tests.
+ *
+ * V6b: real-mode create/join call the REST lobby (covered hermetically by
+ * integration.spec.ts against the test-owned uvicorn); this shell smoke keeps
+ * the backend-free ?mock=1 path for its navigation beats.
  */
 import { expect, test } from "@playwright/test";
 
@@ -25,7 +29,9 @@ test.describe("app shell", () => {
   });
 
   test("create campaign navigates to /host/:code and renders the host screen", async ({ page }) => {
-    await page.goto("/");
+    // V6b: ?mock=1 keeps this beat backend-free (real REST create is the
+    // integration spec's job); the local-code + host-screen contract is V4's.
+    await page.goto("/?mock=1");
     await page.getByLabel(/Start a new campaign/i).fill("The Sunken Bell");
     await page.getByRole("button", { name: /Create campaign/i }).click();
     await expect(page).toHaveURL(ROOM_CODE_RE);
@@ -34,15 +40,16 @@ test.describe("app shell", () => {
     await expect(page.getByTestId("room-code")).toHaveText(code);
     await expect(page.getByTestId("campaign-title")).toHaveText("The Sunken Bell");
     await expect(page.getByTestId("director-drawer")).toBeVisible();
-    // no backend in this smoke → connection settles into a reconnect loop, not a crash
+    // mock feed connects without a backend — status settles on Connected
     await expect(page.getByRole("status").filter({ hasText: /Reconnect|Connect/ })).toBeVisible();
   });
 
   test("join by room code navigates to /play/:code (normalized)", async ({ page }) => {
-    await page.goto("/");
+    // V6b: real-mode join needs the REST ticket; normalization is covered here.
+    await page.goto("/?mock=1");
     await page.getByLabel(/Join with a room code/i).fill("k7m2qd");
     await page.getByRole("button", { name: /Join session/i }).click();
-    await expect(page).toHaveURL(/\/play\/K7M2QD$/);
+    await expect(page).toHaveURL(/\/play\/K7M2QD\?mock=1$/);
     await expect(page.getByTestId("room-code")).toHaveText("K7M2QD");
     await expect(page.getByTestId("director-drawer")).toHaveCount(0);
   });
