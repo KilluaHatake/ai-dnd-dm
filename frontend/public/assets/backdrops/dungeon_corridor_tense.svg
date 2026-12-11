@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#0b1020"/>
+    </linearGradient>
+    <radialGradient id="torch" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="omen" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#7f1d1d" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#7f1d1d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="50%" cy="46%" r="72%">
+      <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.72"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <!-- ceiling / floor / side walls (frustum toward back wall) -->
+  <polygon points="0,0 680,340 920,340 1600,0" fill="#141c2e"/>
+  <polygon points="0,900 680,540 920,540 1600,900" fill="#101828"/>
+  <polygon points="0,0 680,340 680,540 0,900" fill="#1a2436"/>
+  <polygon points="1600,0 920,340 920,540 1600,900" fill="#16202f"/>
+  <!-- back wall + door -->
+  <rect x="680" y="340" width="240" height="200" fill="#0d1424" stroke="#334155" stroke-width="4"/>
+  <rect x="760" y="400" width="80" height="140" fill="#0b1020" stroke="#475569" stroke-width="3"/>
+  <ellipse cx="800" cy="470" rx="110" ry="95" fill="url(#omen)"/>
+  <!-- corridor arches (depth rings) -->
+  <path d="M 520,870 L 520,290 Q 800,160 1080,290 L 1080,870" fill="none" stroke="#334155" stroke-width="7" opacity="0.85"/>
+  <path d="M 610,700 L 610,370 Q 800,285 990,370 L 990,700" fill="none" stroke="#334155" stroke-width="5" opacity="0.55"/>
+  <!-- floor seams converging to vanishing point -->
+  <path d="M 180,900 L 730,540 M 800,900 L 800,540 M 1420,900 L 870,540" stroke="#243044" stroke-width="3" opacity="0.6" fill="none"/>
+  <!-- wall torches -->
+  <circle cx="330" cy="430" r="60" fill="url(#torch)"/>
+  <circle cx="330" cy="430" r="9" fill="#fbbf24"/>
+  <circle cx="1270" cy="430" r="60" fill="url(#torch)"/>
+  <circle cx="1270" cy="430" r="9" fill="#fbbf24"/>
+  <!-- rubble -->
+  <polygon points="240,880 285,845 330,880" fill="#243044"/>
+  <polygon points="1290,885 1330,855 1385,885" fill="#243044"/>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>

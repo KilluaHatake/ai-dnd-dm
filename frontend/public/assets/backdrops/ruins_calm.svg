@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3730a3"/><stop offset="100%" stop-color="#151b30"/>
+    </linearGradient>
+    <radialGradient id="haze" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e2e8f0" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#e2e8f0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="50%" cy="46%" r="72%">
+      <stop offset="55%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.5"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <ellipse cx="800" cy="180" rx="520" ry="260" fill="url(#haze)"/>
+  <!-- ground -->
+  <polygon points="0,900 0,700 400,660 800,690 1200,655 1600,700 1600,900" fill="#28324a"/>
+  <path d="M 300,760 L 420,800 L 380,860 M 900,740 L 1010,790 L 980,870 M 1250,760 L 1330,820" stroke="#1a2236" stroke-width="4" fill="none" opacity="0.8"/>
+  <!-- background arch -->
+  <path d="M 560,690 L 560,420 Q 800,240 1040,420 L 1040,690" fill="none" stroke="#4f46a8" stroke-width="14" opacity="0.9"/>
+  <path d="M 620,690 L 620,450 Q 800,310 980,450 L 980,690" fill="none" stroke="#4f46a8" stroke-width="8" opacity="0.5"/>
+  <!-- standing broken columns -->
+  <g fill="#556080">
+    <polygon points="180,700 180,330 210,300 240,340 260,310 260,700"/>
+    <rect x="160" y="690" width="120" height="26" rx="4" fill="#454f6b"/>
+    <polygon points="1360,700 1360,380 1390,350 1420,395 1440,365 1440,700"/>
+    <rect x="1340" y="690" width="120" height="26" rx="4" fill="#454f6b"/>
+    <polygon points="430,680 430,470 455,445 480,480 480,680"/>
+    <polygon points="1130,680 1130,500 1155,478 1180,505 1180,680"/>
+  </g>
+  <!-- fallen column + rubble -->
+  <g transform="rotate(-8 800 780)"><rect x="660" y="755" width="300" height="46" rx="10" fill="#556080"/><rect x="640" y="750" width="34" height="56" rx="6" fill="#454f6b"/></g>
+  <g fill="#454f6b">
+    <polygon points="330,740 365,710 400,740"/><polygon points="1210,745 1245,715 1280,745"/>
+    <polygon points="560,770 585,748 610,770"/><polygon points="1010,775 1035,752 1060,775"/>
+    <circle cx="480" cy="760" r="10"/><circle cx="1105" cy="765" r="9"/><circle cx="860" cy="820" r="12"/>
+  </g>
+  
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>
