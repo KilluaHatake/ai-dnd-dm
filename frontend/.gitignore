@@ -1,0 +1,4 @@
+# Playwright run artifacts (test-owned lifecycle; regenerate with npm run test:e2e)
+test-results/
+playwright-report/
+/blob-report/
