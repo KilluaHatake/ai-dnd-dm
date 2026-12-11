@@ -34,19 +34,23 @@ freeze lists but does not implement:
   ``pause`` delegate to ``TurnStateMachine`` (V1 ``restore_turn_snapshot`` is
   atomic; the machine's fault-injection test proves R5).
 
-V7 obligations (documented, not implemented here): swap the injected
-``LLMClient`` for the slot-aware strata client (``ai/llm_seam.py`` docstring);
-wire ``oracle_roller`` (``oracles.load_roller`` + ``campaigns.oracle_seeds``)
-and ``lore_conn`` (``lorebook.scan_recent_context``) into the per-room machine
-— both injection seams already exist on ``TurnStateMachine``; consider
-moving ``start_campaign`` off the receive loop once worldgen is a slow LLM
-call (phase frames already cover the wait).
+V7 obligations (IMPLEMENTED): the injected ``LLMClient`` can be the slot-aware
+strata client (``app/ai/llm_client.py``); ``oracle_roller`` (``oracles.load_roller``
+seeded from ``campaigns.oracle_seeds``) and ``lore_conn``
+(``lorebook.scan_recent_context``) are wired into every per-room machine
+(``content.db`` optional — graceful ``None``); ``start_campaign`` worldgen runs
+as a tracked background task off the socket receive loop (phase frames cover
+the wait). Flags carried forward: a failed worldgen leaves the campaign in
+``WORLD_GEN`` (the v1 world persist is not transactional — rollback/retry is a
+V9 concern); CR-matched ``CreatureSpec`` injection into the frozen
+``start_campaign`` grid call (mapping lives in ``app/ai/worldgen.py``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import secrets
 import sqlite3
@@ -62,6 +66,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.ai.llm_seam import LLMClient
 from app.api.campaigns import build_room_snapshot, parsed_campaign_by_room_code
 from app.api.sessions import JoinTokenStore
+from app.content import oracles
 from app.db import repositories as repos
 from app.engine.state_machine import (
     StateMachineError,
@@ -102,6 +107,21 @@ HOST_ONLY_TYPES = frozenset(
 )
 #: Message types restricted to player role.
 PLAYER_ONLY_TYPES = frozenset({"create_character", "confirm_action", "submit_dice_roll"})
+
+
+def _oracle_seed(campaign: Mapping[str, Any] | None) -> int | None:
+    """``datasworn_seed`` from ``campaigns.oracle_seeds_json`` (None pre-worldgen)."""
+    raw = (campaign or {}).get("oracle_seeds_json")
+    if not raw:
+        return None
+    try:
+        seed = json.loads(raw).get("datasworn_seed")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    try:
+        return int(seed) if seed is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -155,6 +175,8 @@ class Room:
     #: Serializes state-mutating dispatch (double-adjudication guard: two
     #: simultaneous confirms must not both see "all living ready").
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: V7: the tracked background worldgen task (double-start guard).
+    start_task: asyncio.Task[None] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +240,8 @@ class HubBroadcastSink:
 
 class Hub:
     """Room registry + auth handshake + dispatch. One instance per app
-    (``app.state.hub``), shared ``campaigns.db`` connection, injected LLM."""
+    (``app.state.hub``), shared ``campaigns.db`` connection, injected LLM,
+    optional ``content.db`` connection (lore + oracles; graceful None)."""
 
     def __init__(
         self,
@@ -226,11 +249,14 @@ class Hub:
         *,
         join_tokens: JoinTokenStore,
         llm: LLMClient,
+        content_conn: aiosqlite.Connection | None = None,
     ) -> None:
         self.conn = conn
         self.join_tokens = join_tokens
         self.llm = llm
+        self.content_conn = content_conn
         self._rooms: dict[str, Room] = {}
+        self._background_tasks: set[asyncio.Task[None]] = set()
         self._closed = False
 
     # -- room resolution ------------------------------------------------------
@@ -246,6 +272,14 @@ class Hub:
         campaign = await parsed_campaign_by_room_code(self.conn, room_code)
         if campaign is None:
             return None
+        # V7 seams (V5 note #3): lore context + seed-injectable oracle roller,
+        # both optional — content.db absent ⇒ graceful None (hermetic gate).
+        roller: oracles.OracleRoller | None = None
+        if self.content_conn is not None:
+            try:
+                roller = await oracles.load_roller(self.content_conn, seed=_oracle_seed(campaign))
+            except Exception:
+                log.exception("oracle roller load failed — crit-fail twists stay off")
         room = Room(
             room_code=room_code,
             campaign_id=str(campaign["campaign_id"]),
@@ -254,6 +288,8 @@ class Hub:
                 campaign_id=str(campaign["campaign_id"]),
                 sink=_NullSink(),
                 llm=self.llm,
+                lore_conn=self.content_conn,
+                oracle_roller=roller,
             ),
         )
         room.machine.sink = HubBroadcastSink(self, room)
@@ -405,10 +441,17 @@ class Hub:
             if isinstance(msg, CreateCharacterMessage):
                 await self._on_create_character(room, sock, msg)
             elif isinstance(msg, StartCampaignMessage):
-                async with room.lock:
-                    await room.machine.start_campaign(
-                        theme_prompt=msg.theme_prompt, lore_pack_id=msg.lore_pack_id
+                if room.start_task is not None and not room.start_task.done():
+                    log.warning(
+                        "start_campaign ignored — worldgen already running (%s)", room.room_code
                     )
+                    return
+                # V7: worldgen is a slow LLM call — run it OFF the receive
+                # loop (phase frames cover the wait; V5 note).
+                room.start_task = self._spawn_background(
+                    self._run_start_campaign(room, msg),
+                    name=f"start_campaign:{room.room_code}",
+                )
             elif isinstance(msg, ConfirmActionMessage):
                 await self._on_confirm_action(room, sock, msg)
             elif isinstance(msg, SubmitDiceRollMessage):
@@ -505,11 +548,64 @@ class Hub:
                 del room.sockets_by_character[char_id]
 
     async def shutdown(self) -> None:
-        """Lifespan teardown: close every live socket (idempotent)."""
+        """Lifespan teardown: cancel background worldgen tasks, then close
+        every live socket (idempotent)."""
         self._closed = True
+        for task in list(self._background_tasks):
+            task.cancel()
+        if self._background_tasks:
+            await asyncio.gather(*self._background_tasks, return_exceptions=True)
         for room in list(self._rooms.values()):
             for sock in list(room.sockets):
                 await sock.close(1001, "server_shutdown")
+
+    # -- V7 background worldgen ---------------------------------------------------
+
+    def _spawn_background(self, coro: Any, *, name: str) -> asyncio.Task[None]:
+        """Own a background task (tracked so ``shutdown`` can cancel it)."""
+        task: asyncio.Task[None] = asyncio.create_task(coro, name=name)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        return task
+
+    async def _run_start_campaign(self, room: Room, msg: StartCampaignMessage) -> None:
+        """V7: worldgen OFF the host socket's receive loop (V5 note — the
+        ``WORLD_GEN``/``NARRATING`` phase frames already cover the wait).
+        ``room.lock`` keeps it serialized against other machine mutations.
+        Failures are logged and swallowed (the frozen set has no error
+        channel — OQ3); a failed worldgen leaves the campaign in
+        ``WORLD_GEN`` — the v1 world persist is not transactional, so
+        rollback/retry is a flagged follow-up, not a hub improvisation."""
+        async with room.lock:
+            try:
+                await room.machine.start_campaign(
+                    theme_prompt=msg.theme_prompt, lore_pack_id=msg.lore_pack_id
+                )
+            except StateMachineError as exc:
+                log.warning("start_campaign rejected: %s", exc)
+                return
+            except Exception:
+                log.exception(
+                    "start_campaign failed — campaign left in WORLD_GEN (no frozen error channel)"
+                )
+                return
+            await self._rebind_oracle_roller(room)
+
+    async def _rebind_oracle_roller(self, room: Room) -> None:
+        """Re-seed the crit-fail roller from ``campaigns.oracle_seeds`` now
+        that ``start_campaign`` has persisted ``datasworn_seed``
+        (deterministic replays; PROGRESS deferred flag V3→V5/V7). The machine
+        reads the roller attribute at roll time and no turn is in flight right
+        after worldgen, so rebinding is safe (documented private seam)."""
+        if self.content_conn is None:
+            return
+        try:
+            campaign = await self.campaign_row(room)
+            room.machine._oracle_roller = await oracles.load_roller(
+                self.content_conn, seed=_oracle_seed(campaign)
+            )
+        except Exception:
+            log.exception("oracle roller rebind failed — twists stay unseeded")
 
 
 class _NullSink:

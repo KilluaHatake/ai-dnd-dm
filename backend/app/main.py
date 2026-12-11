@@ -3,9 +3,11 @@
 V5/M4: the REST campaign lifecycle (``app/api/campaigns.py``) and the WS hub
 (``app/ws/hub.py``) wire over ONE shared ``campaigns.db`` connection (v1 is
 single-process — plan §3; SQLite WAL + busy_timeout covers contention). The
-LLM is INJECTED: ``FakeLLMClient`` by default (deterministic, network-free —
-V7 swaps the real slot-aware strata client behind the ``llm_seam.LLMClient``
-protocol; see ``app/ai/llm_seam.py`` module docstring for the V7 obligations).
+The LLM is INJECTED: ``FakeLLMClient`` by default (deterministic, network-free).
+V7/M5 adds the real slot-aware strata client (``app/ai/llm_client.py``) behind
+the ``llm_seam.LLMClient`` protocol, and ``create_app(content_db_path=...)``
+opens the optional ``content.db`` (SRD creatures/spells, oracle tables, lore
+packs) — absent file ⇒ graceful ``None`` (hermetic gate, bootable pre-sync).
 
 ``app = create_app()`` at module bottom keeps the V0.1 module-level handle
 (scripts/, the V9 orchestrator proof, ``tests/test_smoke.py``). Tests build
@@ -16,6 +18,7 @@ state, no network, no real LLM.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -27,20 +30,35 @@ from app.api.sessions import JoinTokenStore
 from app.config import settings
 from app.db import database
 
+log = logging.getLogger("app.main")
+
 
 def create_app(
     *,
     campaigns_db_path: str | Path | None = None,
     llm_client: LLMClient | None = None,
+    content_db_path: str | Path | None = None,
 ) -> FastAPI:
     """Build the app. ``campaigns_db_path=None`` → ``settings.DB_PATH``
-    (``./data/campaigns.db``, repo-root relative)."""
+    (``./data/campaigns.db``, repo-root relative). ``content_db_path`` is the
+    optional SRD/oracles/lore connection — opened only when the file exists;
+    everything downstream treats ``None`` gracefully."""
     db_path = campaigns_db_path if campaigns_db_path is not None else settings.DB_PATH
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         conn = await database.init_campaigns_db(db_path)
         app.state.campaigns_conn = conn
+        # V7/M5: content.db (SRD creatures/spells, oracle tables, lore packs) —
+        # opened only when a sync has produced it; absent ⇒ None everywhere.
+        app.state.content_conn = None
+        if content_db_path is not None and Path(content_db_path).exists():
+            app.state.content_conn = await database.init_content_db(Path(content_db_path))
+        else:
+            log.info(
+                "content.db not present (%s) — running without SRD/oracle/lore content",
+                content_db_path,
+            )
         app.state.join_tokens = JoinTokenStore()
         # Imported lazily: the hub pulls in the engine + snapshot layers;
         # keeping the import inside the factory keeps `create_app` cheap and
@@ -51,12 +69,15 @@ def create_app(
             conn,
             join_tokens=app.state.join_tokens,
             llm=llm_client if llm_client is not None else FakeLLMClient(),
+            content_conn=app.state.content_conn,
         )
         try:
             yield
         finally:
             await app.state.hub.shutdown()
             await conn.close()
+            if app.state.content_conn is not None:
+                await app.state.content_conn.close()
 
     app = FastAPI(title="AI D&D DM", version="0.5.0", lifespan=lifespan)
 
@@ -73,4 +94,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(content_db_path=settings.CONTENT_DB_PATH)
