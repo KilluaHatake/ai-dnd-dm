@@ -261,20 +261,20 @@ Schema (6-8 NPCs; EXACTLY 3 quests with EXACTLY one "main"):
   "npcs": [
     {{"name": "<1-80 chars>", "role": "<1-100 chars>", "faction_index": <int in [0,3) or null>, \
 "location_index": <int in [0,5) or null>, "disposition": <int -100..100, default 0>, \
-"personality": "<1+ chars: how they speak and act>", "secrets": ["<GM-facing truths>"], \
-"known_facts": ["<what they know about the world>"], "portrait_id": "<snake_case id or null>"}}
+"personality": "<1 sentence, ≤120 chars: how they speak and act>", "secrets": ["<GM-facing truth, ≤100 chars each; 1-2 max>"], \
+"known_facts": ["<short phrase, ≤80 chars each>"], "portrait_id": "<snake_case id or null>"}}
   ],
   "quests": [
-    {{"title": "<1-120 chars>", "quest_type": "main" | "side", "summary": "<what the party must do>", \
+    {{"title": "<1-120 chars>", "quest_type": "main" | "side", "summary": "<1-2 sentences, ≤200 chars: what the party must do>", \
 "stages": [
       {{"stage_id": "<unique within this quest, e.g. main_1>", "title": "<1-120 chars>", \
-"description": "<what happens at this stage>", \
+"description": "<1 sentence, ≤150 chars: what happens at this stage>", \
 "on_success_stage": "<stage_id within THIS quest or null>", \
 "on_failure_stage": "<stage_id within THIS quest or null>"}}
       // at least 2 stages; FAIL-FORWARD: no dead ends — every failure transition \
 leads to another stage of the same quest (or null only on the final stage)
     ],
-    "reward_text": "<what they gain, or null>"}}
+    "reward_text": "<1 sentence, ≤120 chars, or null>"}}
   ]
 }}
 
@@ -286,7 +286,9 @@ in the user message; null means unaffiliated / unattached.
 side quests should be completable independently and reference NPCs/locations \
 by name.
 - stage_id values must be unique per quest; transition targets must be stage \
-ids OF THE SAME QUEST (cross-quest references are rejected)."""
+ids OF THE SAME QUEST (cross-quest references are rejected).
+- Respect EVERY stated length cap — stay compact; the whole JSON must fit in \
+one emission."""
 
 
 WORLDGEN_0C_SYSTEM = f"""You are the session-zero world builder for a D&D 5e \
