@@ -1,11 +1,17 @@
 /**
- * Mock feed for UI development without the live backend (task V4).
+ * Mock feed for UI development without the live backend (tasks V4 + V6).
  *
  * `createMockFeed()` generates a typed ServerMessage sequence straight from the
- * FROZEN contract (frontend/src/types/protocol.ts, V0.2): LOBBY snapshot →
- * WORLD_GEN → post-worldgen snapshot → NARRATING chunk stream → grid_update →
- * COLLECTING_ACTIONS → ADJUDICATING → dice_prompt → ROLLING_DICE → dice_result
- * ×2 → RESOLVING → state_delta_applied → next-turn narration loop.
+ * FROZEN contract (frontend/src/types/protocol.ts, V0.2): auth → LOBBY beat
+ * (character-builder window) → WORLD_GEN → post-worldgen snapshot → NARRATING
+ * chunk stream → COLLECTING_ACTIONS + grid_update → ADJUDICATING →
+ * dice_prompt → ROLLING_DICE (wide window for the Roll button) → dice_result
+ * ×2 → RESOLVING → state_delta_applied → next-turn loop head.
+ *
+ * `createRewindSegment()` is the V6 "rewind moment": the restored-state
+ * segment the hub would send after `host_override: rewind_last_turn` (plan
+ * §8 Time Machine). `MockSocket`'s `splice` option delivers it causally when
+ * the host screen sends that override, so flows can assert click → restore.
  *
  * `MockSocket` is a drop-in SocketLike that replays the feed on timers, so
  * `useGameSocket` exercises its real connect/auth/reconnect code paths in
@@ -15,6 +21,7 @@ import type {
   ActiveLocation,
   AuthRole,
   CampaignPublicState,
+  ClientMessage,
   GridSnapshot,
   PartyMemberHUD,
   Point,
@@ -138,14 +145,11 @@ const CLOCKS: WorldClockPublic[] = [
 ];
 
 /**
- * The scripted turn-loop fixture. Every object is checked against the frozen
- * ServerMessage union by tsc — drift here breaks the build, not runtime.
+ * Post-worldgen grid fixture — a FRESH copy per call (the base feed and the
+ * rewind segment must not share mutable structures).
  */
-export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[] {
-  const { role = "player", roomCode = "DEMO01", stepDelayMs = 240 } = options;
-  const d = (ms: number) => Math.round(ms * (stepDelayMs / 240));
-
-  const postWorldgenGrid: GridSnapshot = {
+function buildPostWorldgenGrid(): GridSnapshot {
+  return {
     tiles: gridTiles(),
     entities: [
       {
@@ -162,8 +166,8 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
         is_hidden: true,
       },
       {
-        // sprite_id intentionally absent from the manifest → exercises the
-        // assetLoader procedural fallback in mock-driven UI work.
+        // sprite_merchant has no manifest entry → exercises the assetLoader
+        // procedural fallback in mock-driven UI work.
         entity_id: "ent_marla",
         name: "Marla",
         kind: "npc",
@@ -182,6 +186,16 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
       { interactable_id: "int_cellar_door", name: "Cellar door", state: "ajar", x: 2, y: 6 },
     ],
   };
+}
+/**
+ * The scripted turn-loop fixture. Every object is checked against the frozen
+ * ServerMessage union by tsc — drift here breaks the build, not runtime.
+ */
+export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[] {
+  const { role = "player", roomCode = "DEMO01", stepDelayMs = 240 } = options;
+  const d = (ms: number) => Math.round(ms * (stepDelayMs / 240));
+
+  const postWorldgenGrid = buildPostWorldgenGrid();
 
   const narration = (turn: number, speaker: string, portraitId: string | null, text: string): MockFeedMessage => ({
     msg: {
@@ -217,6 +231,8 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
       },
       delayMs: d(120),
     },
+    // lobby beat: explicit LOBBY phase — the character-builder window opens here
+    phase("LOBBY", 0, null),
     // 2. pre-worldgen snapshot (grid/location null, empty party)
     {
       msg: {
@@ -317,7 +333,9 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
         dc: 13,
         outcome: "success",
       },
-      delayMs: d(300),
+      // Wide ROLLING_DICE window so the player's Roll button stays reachable
+      // in mock-driven flows (plan §11 "pulsing Roll d20 overlay").
+      delayMs: d(2600),
     },
     {
       msg: {
@@ -350,6 +368,52 @@ export function createMockFeed(options: MockFeedOptions = {}): MockFeedMessage[]
   ];
 }
 
+/**
+ * The "rewind moment" segment (task V6 mock feed): what the hub sends after a
+ * successful `host_override: rewind_last_turn` — a fresh `state_snapshot`
+ * restoring the pre-turn state (plan §8 Time Machine: the server atomically
+ * restores `pre_turn_snapshot_json` and broadcasts a fresh snapshot), plus the
+ * phase/narration beats that make the restoration observable in the UI.
+ *
+ * Delivered by `MockSocket`'s splice when the host screen sends the override
+ * (see useGameSocket `mockSplice`), so e2e flows assert causality:
+ * click Rewind → restored state arrives. Contract-typed like everything else.
+ */
+export function createRewindSegment(options: MockFeedOptions = {}): MockFeedMessage[] {
+  const { roomCode = "DEMO01", stepDelayMs = 240 } = options;
+  const d = (ms: number) => Math.round(ms * (stepDelayMs / 240));
+  return [
+    {
+      msg: { type: "phase_changed", phase: "NARRATING", turn_number: 1, timer_seconds: null },
+      delayMs: d(200),
+    },
+    {
+      msg: {
+        type: "state_snapshot",
+        campaign: campaign({ roomCode, phase: "NARRATING", turn_number: 1 }),
+        location: LOCATION,
+        grid: buildPostWorldgenGrid(),
+        party: PARTY,
+        quests: QUESTS,
+        world_clocks: CLOCKS,
+      },
+      delayMs: d(350),
+    },
+    {
+      msg: {
+        type: "narration_text_chunk",
+        turn_number: 1,
+        speaker: "GM",
+        portrait_id: null,
+        text_delta:
+          " Time folds inward. The knocks un-ring, the well cover settles back into the stone — " +
+          "the night starts over, and only the GM remembers how it ended.",
+      },
+      delayMs: d(320),
+    },
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // MockSocket — SocketLike replaying a feed on timers
 // ---------------------------------------------------------------------------
@@ -368,6 +432,13 @@ export interface MockSocketOptions {
   stepDelayMs?: number;
   /** false → caller drives with pumpAll() (deterministic tests). Default true. */
   autostart?: boolean;
+  /**
+   * Causal mock responses: called with every client frame while OPEN; the
+   * returned messages are appended to the replay queue (played after any
+   * pending base-feed remainder). Used for the rewind moment — the host's
+   * `host_override: rewind_last_turn` splices in the restored snapshot.
+   */
+  splice?: (msg: ClientMessage) => MockFeedMessage[];
 }
 
 export class MockSocket implements SocketLike {
@@ -385,17 +456,20 @@ export class MockSocket implements SocketLike {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stepDelayMs: number;
   private started = false;
+  private splice: ((msg: ClientMessage) => MockFeedMessage[]) | undefined;
 
   constructor(feed: MockFeedMessage[], options: MockSocketOptions = {}) {
     this.queue = [...feed];
     this.stepDelayMs = options.stepDelayMs ?? 240;
     if (options.autostart !== false) this.start();
+    this.splice = options.splice;
   }
 
   private start(): void {
     if (this.started) return;
     this.started = true;
     this.timer = setTimeout(() => {
+      this.timer = null;
       if (this.readyState !== 0) return;
       this.readyState = 1; // OPEN
       this.emit("open", {});
@@ -406,9 +480,12 @@ export class MockSocket implements SocketLike {
   private deliverNext(): void {
     if (this.readyState !== 1) return;
     const next = this.queue.shift();
-    if (!next) return; // feed exhausted → stay open, idle
+    if (!next) return; // feed exhausted → stay open, idle (timer stays null so splices can reschedule)
     this.emit("message", { data: JSON.stringify(next.msg) });
-    this.timer = setTimeout(() => this.deliverNext(), Math.max(0, next.delayMs ?? this.stepDelayMs));
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.deliverNext();
+    }, Math.max(0, next.delayMs ?? this.stepDelayMs));
   }
 
   /** Synchronously deliver open + all pending messages (deterministic tests). */
@@ -446,6 +523,30 @@ export class MockSocket implements SocketLike {
 
   send(data: string): void {
     this.sent.push(data);
+    // Causal mock responses: a splice may append messages to the replay queue
+    // (e.g. the host's rewind_last_turn → restored state_snapshot). Never let
+    // a bad frame or a throwing splice break send().
+    if (!this.splice || this.readyState !== 1) return;
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(data) as ClientMessage;
+    } catch {
+      return;
+    }
+    let extra: MockFeedMessage[];
+    try {
+      extra = this.splice(msg) ?? [];
+    } catch {
+      return;
+    }
+    if (extra.length === 0) return;
+    this.queue.push(...extra);
+    if (this.timer === null) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.deliverNext();
+      }, Math.max(0, extra[0].delayMs ?? this.stepDelayMs));
+    }
   }
 
   close(code = 1000, reason = ""): void {

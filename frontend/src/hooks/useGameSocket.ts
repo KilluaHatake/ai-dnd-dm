@@ -299,6 +299,13 @@ export interface UseGameSocketOptions {
   enabled?: boolean;
   /** custom fixture (tests); default createMockFeed(). */
   feed?: MockFeedMessage[];
+  /**
+   * Mock-mode causal responses: called with every C2S frame; the returned
+   * messages are spliced into the mock replay (see MockSocketOptions.splice).
+   * Host screens use it for the rewind moment (host_override → restored
+   * snapshot); player-safe state never sees host-scoped data this way.
+   */
+  mockSplice?: (msg: ClientMessage) => MockFeedMessage[];
   /** mock pacing in ms (tests: 0). */
   stepDelayMs?: number;
   /** reconnect backoff tuning (tests shrink these). */
@@ -417,10 +424,16 @@ export function useGameSocket(options: UseGameSocketOptions): UseGameSocketResul
         ? new MockSocket(
             opts.feed ??
               createMockFeed({ role: opts.role, roomCode: opts.roomCode, stepDelayMs: opts.stepDelayMs ?? 240 }),
-            { stepDelayMs: opts.stepDelayMs ?? 240 },
+            { stepDelayMs: opts.stepDelayMs ?? 240, splice: opts.mockSplice },
           )
         : new WebSocket(opts.url ?? defaultSocketUrl(opts.roomCode));
     sockRef.current = sock;
+    if (sock instanceof MockSocket && typeof window !== "undefined") {
+      // Mock-mode-only debug handle: e2e contract assertions read the exact
+      // C2S frames the UI sent (window.__mockSocket.sent). Real sockets never
+      // set this, and it carries no state the store doesn't already have.
+      (globalThis as unknown as { __mockSocket?: MockSocket }).__mockSocket = sock;
+    }
     sock.addEventListener("open", () => handleOpen(sock));
     sock.addEventListener("message", (ev) => handleMessage(sock, ev));
     sock.addEventListener("close", (ev) => handleClose(sock, ev));
