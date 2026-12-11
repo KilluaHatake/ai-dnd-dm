@@ -33,8 +33,9 @@ Top level:
 **BackdropEntry** — `file` (string, path relative to this directory), `biome` (string,
 e.g. `dungeon`), `mood` (string, e.g. `tense`), `width`/`height` (int, placeholder
 1600×900 = 16:9), `placeholder` (bool). Resolution order used by the loader:
-exact `{biome}_{mood}` → any `{biome}_*` (lexicographically first) → `default` key →
-procedural fallback. Never throws on a miss.
+exact `{biome}_{mood}` → scene keys `{biome}_*_{mood}` (lexicographically first,
+e.g. `dungeon_corridor_tense`) → any `{biome}_*` (lexicographically first) →
+`default` key → procedural fallback. Never throws on a miss.
 
 **PortraitEntry** — `file`, `initials` (1–2 chars used by the procedural fallback and
 speaker popups), `color` (hex, class/archetype accent), `label` (display name),
