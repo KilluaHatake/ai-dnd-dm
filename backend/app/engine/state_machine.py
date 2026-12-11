@@ -508,9 +508,8 @@ class TurnStateMachine:
             title=gen0a.title,
             setting_summary=gen0a.setting_summary,
             gm_secret_plot=gen0a.gm_secret_plot,  # SERVER-ONLY (R3) — prompt input, never wire
-            # NB: write the JSON column directly — repos.update_campaign's
-            # ``oracle_seeds`` friendly-alias block is unreachable (the whitelist
-            # loop raises first); flagged for a V1 repos follow-up (Notes).
+            # NB: write the JSON column directly — ``oracle_seeds`` is not a
+            # whitelisted field (V9 removed the unreachable alias block).
             oracle_seeds_json=json.dumps({"datasworn_seed": seed}),
         )
 

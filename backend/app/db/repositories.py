@@ -239,10 +239,9 @@ async def update_campaign(conn: aiosqlite.Connection, campaign_id: str, **fields
     if "current_phase" in updates and updates["current_phase"] is not None and _GAME_PHASES:
         if updates["current_phase"] not in _GAME_PHASES:
             raise ValueError(f"invalid current_phase {updates['current_phase']!r}")
-    if "oracle_seeds" in fields:  # friendly alias for the JSON column
-        updates.pop("oracle_seeds", None)
-        updates["oracle_seeds_json"] = json.dumps(fields["oracle_seeds"] or {})
-        fields.pop("oracle_seeds", None)
+    # NB: no ``oracle_seeds`` friendly alias — the whitelist loop above raises
+    # for it; callers write ``oracle_seeds_json`` (pre-serialized) directly.
+    # (V9: removed the unreachable alias block flagged by V5.)
     updates["updated_at"] = _utcnow()
     await _update_columns(conn, "campaigns", campaign_id, updates)
 

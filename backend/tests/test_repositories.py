@@ -437,6 +437,25 @@ async def test_quest_status_rejected_outside_queststatus_enum(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_campaign_oracle_seeds_alias_is_not_a_write_path(tmp_path):
+    """V9 hygiene (V5 flag): ``update_campaign`` has NO ``oracle_seeds``
+    friendly alias — the column whitelist raises first, so callers must write
+    ``oracle_seeds_json`` directly (the state machine does). Pins the behavior
+    that made the old alias block in ``update_campaign`` unreachable."""
+    conn = await _campaign_conn(tmp_path)
+    try:
+        await _seed_world(conn)
+        with pytest.raises(ValueError, match="unsupported field"):
+            await repos.update_campaign(conn, "camp_1", oracle_seeds={"datasworn_seed": 7})
+        # The JSON column remains the single write path.
+        await repos.update_campaign(conn, "camp_1", oracle_seeds_json=json.dumps({"datasworn_seed": 7}))
+        camp = await repos.get_campaign(conn, "camp_1")
+        assert camp["oracle_seeds"] == {"datasworn_seed": 7}
+    finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
 async def test_inventory_add_merges_and_remove_checks_ownership(tmp_path):
     conn = await _campaign_conn(tmp_path)
     try:
