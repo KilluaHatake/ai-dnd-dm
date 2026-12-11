@@ -1,5 +1,7 @@
 # REVIEW.md — Architecture Plan Review
 
+> **STATUS (2026-12-12): CLOSED — all waves P0–P6 executed; v1 COMPLETE & acceptance-proven.** This review is done; do NOT re-derive it in new sessions. Current state: `PROGRESS.md` + `HANDOFF.md` §0 (handoff #2). Next work: `docs/PHASE2_BACKLOG.md`.
+
 **Session type:** plan review ONLY — no code, no dispatches, no installs.
 **Reviewed:** `docs/local_ai_dnd_architecture_plan.md` (moved here this session from
 `/home/killua/Downloads/` per user instruction; the plan's own §13.1 suggestion to rename it

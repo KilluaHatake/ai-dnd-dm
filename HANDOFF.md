@@ -3,6 +3,29 @@
 State snapshot: 2026-12-11. Read this FIRST in any new session; it supersedes old chat history.
 Project dir: `/home/killua/ai-dnd-dm` (demo POC in `demos/`).
 
+## 0. HANDOFF #2 — v1 COMPLETE (2026-12-12) — READ THIS FIRST
+
+**Status:** v1 shipped and acceptance-proven. All REVIEW §4bis waves P0–P6 complete. Public repo: **https://github.com/KilluaHatake/ai-dnd-dm** (gh CLI authenticated as KilluaHatake; `main` tracks `origin`; push after doc commits). README.md is the stranger-proof setup guide.
+
+**Gates (all green):** `cd backend && uv run pytest -q` → **345** · `cd frontend && npm run build` ✓ · `npx vitest run` → **145** · `npx playwright test` → **11** · served gate `npx playwright test --config playwright.served.config.ts` → **2** · live proof `docs/acceptance-proof.md` (real strata: worldgen 269 s, live turn 59 s, rewind <0.1 s, 0 R3 leaks/90 frames, slot contention queued→200 no 503s).
+
+**Run/serve:** `scripts/serve_game.sh` (knobs: `HOST`/`PORT`/`DATA_DIR`/`LLM_MODE=live|fake`/`SERVE_TLS`/`SKIP_BUILD`) → http://<lan-ip>:8000 · phone runbook `docs/LAN_TEST.md` · HTTPS opt-in: `scripts/setup_certs.sh` + `SERVE_TLS=1`.
+
+**Pending at handoff:**
+1. User's physical 2-phone LAN run (`docs/LAN_TEST.md`) — the only unproven v1 step.
+2. LICENSE file — repo is public, README says all-rights-reserved; user picks (MIT / Apache-2.0).
+3. v1.1 candidate: host settings page (GM model/thinking from UI) — design in `docs/PHASE2_BACKLOG.md` §"v1.1 candidates"; user deferred ("keep v1 as is").
+4. Phase-2 feature work: `docs/PHASE2_BACKLOG.md` (M6 RAG memory, M7 voice, M8-full visuals, M9 hardening, D6 soak, frozen-contract items) — **the backlog to continue in a new session**.
+5. `bin/pi-game.sh` uncommitted (user's `pi --resume` launcher tweak).
+
+**New-session protocol:**
+- Read order: this §0 → `PROGRESS.md` (wave log/final state) → `docs/PHASE2_BACKLOG.md` → `docs/contract-freeze.md` (frozen wire protocol — flag gaps, NEVER edit frozen files).
+- Build via pi subagents (defs: `~/.pi/agent/agents/{architect,backend-worker,frontend-worker,tester}.md`); the game RUNTIME talks to strata directly, not via pi (§1).
+- Hard-won lessons: RAM headroom is thin (~1.5 GiB under load; §2 memory lessons binding — never raise strata caps) → dispatch ONE worker at a time under pressure; workers commit in SMALL increments (engine crashes mid-run expected; uncommitted WIP survives disk, and orphaned test servers holding SQLite locks cause "hung pytest" — `pkill -f "uvicorn|vite|playwright"` clears them); lane discipline (disjoint file ownership; PROGRESS.md orchestrator-owned during waves); tests use throwaway DBs (`/tmp/ai-dnd-dm-e2e`).
+- Strata facts (§2 below still current): 1 slot shared with the orchestrator → queue, never 503; default thinking starves the 4096 cap → effort-none fallback is the working path; JSON mode grammar-enforced (502 on truncation → doubling retry).
+- Telegram: status bot `qwen35b_pi_bot`, chat 166343260, token `~/.pi/agent/.telegram-token` (curl sendMessage works; final v1 status sent 2026-12-12).
+- §1–§7 below = the ORIGINAL pre-build handoff (2026-12-11). §2 (inference infrastructure) remains the current source of truth for strata/hardware; its review era is CLOSED — do not re-derive (see REVIEW.md status banner + PROGRESS.md).
+
 ## 1. Goal
 
 A D&D-style game where a local LLM acts as Dungeon Master. The **runtime** game (GM agent,

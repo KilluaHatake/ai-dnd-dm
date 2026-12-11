@@ -1,5 +1,7 @@
 # PROGRESS
 
+> **Next session:** start from `HANDOFF.md` §0 (handoff #2 — current state, commands, pending items), then `docs/PHASE2_BACKLOG.md` for feature work. This file is the build log of record.
+
 _Last updated: 2026-12-12 (**v1 COMPLETE** — backend **345 tests green**; frontend build ✓ + vitest **145** + Playwright **11** + served-stack gate **2**; **LIVE acceptance proof PASS** (`docs/acceptance-proof.md`: served stack vs real strata — worldgen 269 s incl. doubling-ladder events, live turn with move/dice/resolution, rewind, contention probe queued→200 on the busy 1-slot service, 0 R3 leaks across 90 frames); **phase-2 backlog committed** (`docs/PHASE2_BACKLOG.md`). Waves P0–P6 all done._
 
 ## v1 scope (MVP cut — REVIEW.md §4bis / §2c Q8)

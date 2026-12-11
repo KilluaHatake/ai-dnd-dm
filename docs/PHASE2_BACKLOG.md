@@ -7,6 +7,15 @@ committed code, not archaeology.
 
 ---
 
+## v1.1 candidates (small, pre-designed — not started)
+
+- **Host settings page** (user-deferred: "keep v1 as is"): GM model + per-role thinking knobs switchable from the host drawer instead of `.env` + restart. Agreed design: `GET /api/settings` (current config + models proxied from `{LLM_BASE_URL}/models`, API key never exposed) + `PUT /api/settings` (host-token auth, same as lobby ops); runtime mutation of the live `StrataLLMClient` (takes model/knobs per call — no restart); "GM Settings" section in `DirectorDrawer` (model dropdown + 3 thinking selects + timeout); in-memory override first, optional `data/settings.json` persistence; **no WS protocol change → contract freeze untouched**. ~1 worker task (backend + frontend + tests).
+- **LICENSE file**: repo is public; README currently states all rights reserved. User picks (MIT / Apache-2.0 / other) → add `LICENSE` + one README line.
+- **Optional hygiene**: commit `bin/pi-game.sh` (user's `pi --resume` launcher tweak; uncommitted since the V0 era).
+- **User-side verification**: physical 2-phone LAN run (`docs/LAN_TEST.md`) — the automated served gate is its equivalent; the real-hardware run is still pending.
+
+---
+
 ## M6 — Hybrid memory RAG (REVIEW T8)
 
 **What v1 left ready:**
