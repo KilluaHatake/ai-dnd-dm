@@ -208,3 +208,45 @@ describe("GameScreen + mock feed", () => {
     expect((await screen.findByTestId("note-sent")).textContent).toContain("Watch the third knock.");
   });
 });
+
+describe("GameScreen — V6b worldgen UX + action-window gating", () => {
+  it("shows the worldgen indicator during WORLD_GEN and retires it after", async () => {
+    const feed = createMockFeed({ role: "player", roomCode: "DEMO01", stepDelayMs: 0 });
+    const wgIdx = feed.findIndex(
+      (entry) => entry.msg.type === "phase_changed" && entry.msg.phase === "WORLD_GEN",
+    );
+    const { unmount } = render(
+      <GameScreen role="player" roomCode="DEMO01" mockStepDelayMs={0} mockFeed={feed.slice(0, wgIdx + 1)} />,
+    );
+    const indicator = await screen.findByTestId("worldgen-indicator");
+    expect(indicator.textContent).toMatch(/Generating the world/i);
+
+    // once the phase moves on (NARRATING), the indicator retires
+    const narrIdx = feed.findIndex(
+      (entry) => entry.msg.type === "phase_changed" && entry.msg.phase === "NARRATING",
+    );
+    unmount();
+    render(
+      <GameScreen role="player" roomCode="DEMO01" mockStepDelayMs={0} mockFeed={feed.slice(0, narrIdx + 1)} />,
+    );
+    await waitFor(() => expect(screen.queryByTestId("worldgen-indicator")).toBeNull());
+  });
+
+  it("tile taps are locked outside COLLECTING_ACTIONS (no sheet opens)", async () => {
+    // Slice through the post-worldgen snapshot into NARRATING: the grid is
+    // live but the action window is not — taps must be inert (the server
+    // would reject confirm_action and the hub would swallow it).
+    const feed = createMockFeed({ role: "player", roomCode: "DEMO01", stepDelayMs: 0 });
+    const narrIdx = feed.findIndex(
+      (entry) => entry.msg.type === "phase_changed" && entry.msg.phase === "NARRATING",
+    );
+    render(<GameScreen role="player" roomCode="DEMO01" mockStepDelayMs={0} mockFeed={feed.slice(0, narrIdx + 1)} />);
+
+    const tiles = await screen.findAllByLabelText(/Tile \d+,\d+: open floor/);
+    expect(tiles.length).toBeGreaterThan(0);
+    fireEvent.click(tiles[0]);
+    // give any (erroneous) sheet open a chance to appear
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByTestId("tile-action-sheet")).toBeNull();
+  });
+});
