@@ -3,12 +3,13 @@
  * real connect/auth/reconnect code paths (task V4), plus pure-reducer unit
  * checks for the frozen protocol semantics (resync, narration merging, dice).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
   defaultSocketUrl,
   gameReducer,
   initialGameState,
+  resolveSocketUrl,
   useGameSocket,
   WS_CLOSE,
   type GameState,
@@ -204,6 +205,35 @@ describe("useGameSocket + mock feed (task V4 scripted state)", () => {
     }
   });
 
+  it("records terminal close details for the error banner", () => {
+    const feed = createMockFeed({ role: "player" });
+    const sockets: MockSocket[] = [];
+    const { result } = renderHook(() =>
+      useGameSocket({
+        roomCode: "R",
+        role: "player",
+        reconnectBaseMs: 1,
+        reconnectJitterMs: 0,
+        socketFactory: () => {
+          const s = new MockSocket(feed, { autostart: false });
+          sockets.push(s);
+          return s;
+        },
+      }),
+    );
+    act(() => {
+      sockets[0].pumpAll();
+    });
+    expect(result.current.state.terminalClose).toBeNull();
+
+    // terminal: close code + reason reach the store for the UI banner
+    act(() => {
+      sockets[0].simulateClose(WS_CLOSE.REPLACED, "replaced");
+    });
+    expect(result.current.state.connection).toBe("error");
+    expect(result.current.state.terminalClose).toEqual({ code: 4409, reason: "replaced" });
+  });
+
   it("ignores malformed / unknown frames without breaking the connection", () => {
     const sock = new MockSocket([], { autostart: false });
     const { result } = renderHook(() =>
@@ -358,5 +388,28 @@ describe("mock-mode selection + URL helper", () => {
     expect(defaultSocketUrl("a b", { protocol: "http:", hostname: "localhost" })).toBe(
       "ws://localhost:8000/ws/a%20b",
     );
+  });
+});
+
+describe("resolveSocketUrl (V6b real-mode resolution)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("defaults to same-origin /ws/{code} following the page scheme", () => {
+    // jsdom runs on http → ws; the path is the only secret-free route part.
+    expect(resolveSocketUrl("AB12")).toBe(`ws://${window.location.host}/ws/AB12`);
+  });
+
+  it("VITE_WS_URL override wins (base without the room code, trailing slashes stripped)", () => {
+    vi.stubEnv("VITE_WS_URL", "ws://127.0.0.1:8123/ws/");
+    expect(resolveSocketUrl("K7M2QD")).toBe("ws://127.0.0.1:8123/ws/K7M2QD");
+  });
+
+  it("VITE_API_BASE derives ws/wss from the REST origin", () => {
+    vi.stubEnv("VITE_API_BASE", "http://localhost:8000");
+    expect(resolveSocketUrl("AB12")).toBe("ws://localhost:8000/ws/AB12");
+    vi.stubEnv("VITE_API_BASE", "https://dm.example.org");
+    expect(resolveSocketUrl("AB12")).toBe("wss://dm.example.org/ws/AB12");
   });
 });

@@ -2,16 +2,19 @@
  * useGameSocket — reconnecting WebSocket hook + minimal game-state store
  * speaking the FROZEN v0.2 contract (frontend/src/types/protocol.ts).
  *
- * Transport (docs/contract-freeze.md D3): connect to
- * `wss://<host>:8000/ws/{room_code}` — path param only, NO query-string
- * secrets. The first frame on every (re)connect is `auth` (role + token);
- * the hub answers `auth_result` and, on success, pushes a fresh
- * `state_snapshot` (reconnect catch-up). Player tokens ROTATE: a successful
- * player auth carries a new `player_token`, which this hook remembers and
- * uses for the next reconnect.
+ * Transport (docs/contract-freeze.md D3): connect to the room's WS route —
+ * `resolveSocketUrl(roomCode)` (same-origin `/ws/{room_code}` by default,
+ * wss when the page is https; VITE_WS_URL / VITE_API_BASE overrides for a
+ * direct backend). Path param only, NO query-string secrets. The first frame
+ * on every (re)connect is `auth` (role + token); the hub answers
+ * `auth_result` and, on success, pushes a fresh `state_snapshot` (reconnect
+ * catch-up). Player tokens ROTATE: a successful player auth carries a new
+ * `player_token`, which this hook remembers (state.playerToken) and uses for
+ * the next reconnect — consumers persist it across reloads (lib/session.ts).
  *
  * Close codes: 4401 auth_required, 4402 auth_failed, 4408 auth_timeout,
- * 4409 replaced. 4402/4409 are terminal (no reconnect); everything else
+ * 4409 replaced. 4402/4409 are terminal (no reconnect; the close details
+ * land in `state.terminalClose` for the error banner); everything else
  * retries with capped exponential backoff + jitter.
  *
  * Mock mode (`?mock=1` / VITE_MOCK_FEED=1, see hooks/mockFeed.ts) replays a
@@ -78,6 +81,8 @@ export interface NarrationLine {
 
 export interface GameState {
   connection: "idle" | "connecting" | "open" | "reconnecting" | "closed" | "error";
+  /** Details of the terminal close that produced connection === "error". */
+  terminalClose: { code: number; reason: string } | null;
   role: AuthRole | null;
   authError: AuthErrorCode | null;
   characterId: string | null;
@@ -114,6 +119,7 @@ const DICE_RESULTS_MAX = 50;
 
 export const initialGameState: GameState = {
   connection: "idle",
+  terminalClose: null,
   role: null,
   authError: null,
   characterId: null,
@@ -253,11 +259,15 @@ export function gameReducer(state: GameState, msg: ServerMessage): GameState {
 /** Store action: protocol message OR connection lifecycle (never on the wire). */
 type GameAction =
   | { type: "apply"; msg: ServerMessage }
-  | { type: "connection"; connection: GameState["connection"] };
+  | { type: "connection"; connection: GameState["connection"] }
+  | { type: "terminal"; close: { code: number; reason: string } | null };
 
 function gameStoreReducer(state: GameState, action: GameAction): GameState {
   if (action.type === "connection") {
     return { ...state, connection: action.connection };
+  }
+  if (action.type === "terminal") {
+    return { ...state, terminalClose: action.close };
   }
   const next = gameReducer(state, action.msg);
   // unknown message types fall through gameReducer unchanged — don't count them
@@ -268,7 +278,8 @@ function gameStoreReducer(state: GameState, action: GameAction): GameState {
 // URL helpers
 // ---------------------------------------------------------------------------
 
-/** `wss://<hostname>:8000/ws/{room_code}` (ws: for http pages). No query secrets. */
+/** `wss://<hostname>:8000/ws/{room_code}` (ws: for http pages). No query secrets.
+ * Direct-backend fallback (documented); `resolveSocketUrl` is the default. */
 export function defaultSocketUrl(
   roomCode: string,
   loc: { protocol: string; hostname: string } =
@@ -278,6 +289,42 @@ export function defaultSocketUrl(
 ): string {
   const scheme = loc.protocol === "https:" ? "wss" : "ws";
   return `${scheme}://${loc.hostname}:8000/ws/${encodeURIComponent(roomCode)}`;
+}
+
+/**
+ * Real-mode WS URL resolution (V6b), in priority order:
+ *  1. `VITE_WS_URL` — explicit base WITHOUT the room code (e.g.
+ *     "ws://127.0.0.1:8123/ws"); the code is appended as the path param.
+ *  2. `VITE_API_BASE` — derive ws/wss from the REST origin (http→ws,
+ *     https→wss, host:port preserved).
+ *  3. Same-origin (default): `${ws|wss}://{location.host}/ws/{room_code}`.
+ *     The Vite dev/preview proxy (vite.config.ts, BACKEND_ORIGIN) forwards
+ *     /ws to the backend with ws:true, and a single-process deployment
+ *     serves the route natively — so the browser never needs CORS and the
+ *     scheme always follows the page (wss on https, per D3).
+ */
+export function resolveSocketUrl(roomCode: string): string {
+  const env = import.meta.env;
+  const explicit = env.VITE_WS_URL;
+  if (typeof explicit === "string" && explicit.length > 0) {
+    return `${explicit.replace(/\/+$/, "")}/${encodeURIComponent(roomCode)}`;
+  }
+  const apiBase = env.VITE_API_BASE;
+  if (typeof apiBase === "string" && apiBase.length > 0) {
+    try {
+      const u = new URL(apiBase);
+      const scheme = u.protocol === "https:" ? "wss" : "ws";
+      return `${scheme}://${u.host}/ws/${encodeURIComponent(roomCode)}`;
+    } catch {
+      /* malformed override — fall through to same-origin */
+    }
+  }
+  const loc =
+    typeof window !== "undefined"
+      ? window.location
+      : { protocol: "http:", host: "localhost" };
+  const scheme = loc.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${loc.host}/ws/${encodeURIComponent(roomCode)}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -384,9 +431,14 @@ export function useGameSocket(options: UseGameSocketOptions): UseGameSocketResul
       if (sockRef.current !== sock || disposedRef.current) return;
       const code = (ev as { code?: number } | null)?.code ?? 1006;
       if (FATAL_CLOSE_CODES.has(code)) {
+        // 4402 (auth rejected) / 4409 (replaced elsewhere): record the close
+        // for the error banner, then stop — reconnecting would just be refused.
+        const reason = (ev as { reason?: string } | null)?.reason ?? "";
+        dispatch({ type: "terminal", close: { code, reason } });
         dispatch({ type: "connection", connection: "error" });
         return;
       }
+      dispatch({ type: "terminal", close: null });
       scheduleReconnect();
     },
     [scheduleReconnect],
@@ -395,6 +447,7 @@ export function useGameSocket(options: UseGameSocketOptions): UseGameSocketResul
   const handleOpen = useCallback((sock: SocketLike) => {
     if (sockRef.current !== sock || disposedRef.current) return;
     attemptRef.current = 0;
+    dispatch({ type: "terminal", close: null }); // fresh attempt — stale terminal is history
     const opts = optsRef.current;
     // D3: auth is ALWAYS the first frame — role + token, never query-string secrets.
     const auth: AuthMessage = {
@@ -426,7 +479,7 @@ export function useGameSocket(options: UseGameSocketOptions): UseGameSocketResul
               createMockFeed({ role: opts.role, roomCode: opts.roomCode, stepDelayMs: opts.stepDelayMs ?? 240 }),
             { stepDelayMs: opts.stepDelayMs ?? 240, splice: opts.mockSplice },
           )
-        : new WebSocket(opts.url ?? defaultSocketUrl(opts.roomCode));
+        : new WebSocket(opts.url ?? resolveSocketUrl(opts.roomCode));
     sockRef.current = sock;
     if (sock instanceof MockSocket && typeof window !== "undefined") {
       // Mock-mode-only debug handle: e2e contract assertions read the exact
