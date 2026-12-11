@@ -4,23 +4,34 @@
  * Renders the frozen-protocol state from useGameSocket: crossfading backdrop
  * layer (assetLoader; CSS gradient fallback), status strip (phase/turn/timer/
  * location/day-weather), narration subtitles (safe text nodes), DOM grid
- * preview with FoW + reachable highlights, party/quest/clock rails, dice
- * prompts + recent rolls, and (host only) the director drawer placeholder.
+ * preview with FoW + reachable highlights, party/quest/clock rails, and
+ * (host only) the director drawer.
  *
- * Interaction (TileActionSheet, ActionInputBar, Lock In Turn, character
- * builder, tabs) lands in V6 — this screen proves the full data path against
- * the mock feed or the live backend.
+ * V6 interaction (player): tile tap → TileActionSheet (move/interact/attack
+ * gated on reachable/adjacent state + COLLECTING_ACTIONS), ActionInputBar
+ * (quick actions, freeform text, whisper), useActionDraft accumulation, and
+ * Lock In Turn → ONE confirm_action. DiceRoller mirrors the server's
+ * dice_prompt and emits submit_dice_roll — no client-side roll math.
+ * Everything flows through the same useGameSocket code paths whether driven
+ * by the mock feed (?mock=1) or the live backend.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActionInputBar } from "../components/ActionInputBar";
 import { BackdropLayer } from "../components/BackdropLayer";
+import { DiceRoller } from "../components/DiceRoller";
 import { DirectorDrawer } from "../components/DirectorDrawer";
 import { GameHeader } from "../components/GameHeader";
 import { GridPreview } from "../components/GridPreview";
+import { LockInTurnButton } from "../components/LockInTurnButton";
 import { NarrationLog } from "../components/NarrationLog";
 import { PartyRail } from "../components/PartyRail";
 import { QuestClockRails } from "../components/QuestClockRails";
+import { TileActionSheet, type TileAction } from "../components/TileActionSheet";
+import { useActionDraft } from "../hooks/useActionDraft";
+import type { MockFeedMessage } from "../hooks/mockFeed";
 import { useGameSocket } from "../hooks/useGameSocket";
 import { useRoute } from "../router";
+import type { ConfirmActionMessage, Point } from "../types/protocol";
 import { AssetLoader, EMPTY_MANIFEST, loadManifest } from "../visual/assetLoader";
 
 export interface GameScreenProps {
@@ -28,13 +39,20 @@ export interface GameScreenProps {
   roomCode: string;
   /** Mock pacing override (ms) — tests use 0. */
   mockStepDelayMs?: number;
+  /** Test seam: custom mock feed (default: createMockFeed inside the hook). */
+  mockFeed?: MockFeedMessage[];
 }
 
-
-export function GameScreen({ role, roomCode, mockStepDelayMs }: GameScreenProps) {
-  const { state } = useGameSocket({ roomCode, role, stepDelayMs: mockStepDelayMs });
+export function GameScreen({ role, roomCode, mockStepDelayMs, mockFeed }: GameScreenProps) {
+  const { state, send } = useGameSocket({
+    roomCode,
+    role,
+    stepDelayMs: mockStepDelayMs,
+    feed: mockFeed,
+  });
   const route = useRoute();
   const titleParam = route.search.get("title");
+  const isPlayer = role === "player";
 
   const [manifest, setManifest] = useState(EMPTY_MANIFEST);
   useEffect(() => {
@@ -51,6 +69,43 @@ export function GameScreen({ role, roomCode, mockStepDelayMs }: GameScreenProps)
   const backdrop = state.location ? loader.loadBackdrop(state.location.biome, state.location.mood) : null;
   const title = state.campaign?.title ?? titleParam ?? "Untitled campaign";
 
+  // ---- V6 player interaction: draft → sheet → lock-in ---------------------
+  const { draft, setMove, setTarget, setQuickAction, setText, setWhisper, clear: clearDraft } = useActionDraft();
+  const [selectedTile, setSelectedTile] = useState<Point | null>(null);
+  const [lockedInTurn, setLockedInTurn] = useState<number | null>(null);
+
+  const handleTileTap = useCallback((point: Point) => setSelectedTile(point), []);
+  const closeSheet = useCallback(() => setSelectedTile(null), []);
+
+  const handleTileAction = useCallback(
+    (action: TileAction) => {
+      if (action.kind === "move") setMove(action.point);
+      else if (action.kind === "interact") setTarget("interactable", action.interactableId, action.label);
+      else setTarget("entity", action.entityId, action.label);
+      setSelectedTile(null);
+    },
+    [setMove, setTarget],
+  );
+
+  const handleLockIn = useCallback(
+    (msg: ConfirmActionMessage) => {
+      send(msg);
+      setLockedInTurn(state.turnNumber);
+      clearDraft();
+    },
+    [send, state.turnNumber, clearDraft],
+  );
+
+  const handleRoll = useCallback(
+    (checkId: string) => send({ type: "submit_dice_roll", check_id: checkId }),
+    [send],
+  );
+
+  const selectedTileRecord = useMemo(() => {
+    if (!selectedTile || !state.grid) return null;
+    return state.grid.tiles.find((t) => t.x === selectedTile.x && t.y === selectedTile.y) ?? null;
+  }, [selectedTile, state.grid]);
+
   return (
     <div className="relative min-h-dvh bg-zinc-950 text-zinc-100">
       <BackdropLayer backdrop={backdrop} />
@@ -61,31 +116,42 @@ export function GameScreen({ role, roomCode, mockStepDelayMs }: GameScreenProps)
         <section className="min-w-0 space-y-3">
           <NarrationLog lines={state.narration} loader={loader} />
 
-          {state.dicePrompts.length > 0 && (
-            <section
-              aria-label="Dice prompts"
-              data-testid="dice-prompts"
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2"
-            >
-              <h2 className="text-xs font-bold uppercase tracking-wide text-amber-300">Roll required</h2>
-              <ul className="mt-1 space-y-1 text-sm text-zinc-100">
-                {state.dicePrompts.map((check) => (
-                  <li key={check.check_id}>
-                    <span className="font-semibold">{check.skill}</span> check — DC {check.dc} (+{check.modifier})
-                    <span className="block text-xs text-zinc-400">{check.reason}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 text-[10px] text-zinc-500">Dice input lands in V6 (DiceRoller + submit_dice_roll).</p>
-            </section>
-          )}
+          <DiceRoller
+            prompts={state.dicePrompts}
+            phase={state.phase}
+            onRoll={handleRoll}
+            readOnly={!isPlayer}
+          />
 
           <GridPreview
             grid={state.grid}
             party={state.party}
             reachableTiles={state.reachableTiles}
             badges={state.badges}
+            onTileTap={isPlayer ? handleTileTap : undefined}
+            selectedTile={selectedTile}
           />
+
+          {isPlayer && (
+            <div className="space-y-3">
+              <ActionInputBar
+                text={draft.text}
+                quickAction={draft.quickAction}
+                isWhisper={draft.isWhisper}
+                phase={state.phase}
+                onTextChange={setText}
+                onQuickAction={setQuickAction}
+                onWhisperChange={setWhisper}
+              />
+              <LockInTurnButton
+                draft={draft}
+                phase={state.phase}
+                turnNumber={state.turnNumber}
+                lockedInTurn={lockedInTurn}
+                onLockIn={handleLockIn}
+              />
+            </div>
+          )}
         </section>
 
         <aside className="min-w-0 space-y-3">
@@ -96,7 +162,7 @@ export function GameScreen({ role, roomCode, mockStepDelayMs }: GameScreenProps)
           {state.diceResults.length > 0 && (
             <section aria-label="Recent rolls" className="rounded-md border border-zinc-800 bg-zinc-950/70 p-2 text-sm">
               <h2 className="text-xs font-bold uppercase tracking-wide text-zinc-400">Recent rolls</h2>
-              <ul className="mt-1 space-y-0.5">
+              <ul className="mt-0.5 space-y-0.5">
                 {state.diceResults.slice(-5).reverse().map((roll) => (
                   <li key={`${roll.check_id}:${roll.total}`}>
                     <span className={roll.outcome === "failure" ? "text-red-400" : "text-emerald-400"}>
@@ -112,6 +178,21 @@ export function GameScreen({ role, roomCode, mockStepDelayMs }: GameScreenProps)
           )}
         </aside>
       </main>
+
+      {isPlayer && (
+        <TileActionSheet
+          point={selectedTile}
+          tile={selectedTileRecord}
+          entities={state.grid?.entities ?? []}
+          interactables={state.grid?.interactables ?? []}
+          party={state.party}
+          characterId={state.characterId}
+          reachableTiles={state.reachableTiles}
+          phase={state.phase}
+          onChoose={handleTileAction}
+          onClose={closeSheet}
+        />
+      )}
     </div>
   );
 }

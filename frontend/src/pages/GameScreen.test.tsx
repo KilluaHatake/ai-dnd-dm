@@ -4,8 +4,9 @@
  * real asset manifest (fetch stubbed; jsdom has no asset server).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GameScreen } from "./GameScreen";
+import { createMockFeed } from "../hooks/mockFeed";
 import realManifest from "../../public/assets/manifest.json";
 
 const realFetch = globalThis.fetch;
@@ -87,5 +88,77 @@ describe("GameScreen + mock feed", () => {
     expect(screen.getByTestId("grid-placeholder").textContent).toMatch(/world generation/i);
     expect(screen.queryByTestId("backdrop-image")).toBeNull();
     expect(screen.getByTestId("phase-badge").textContent).toBe("—");
+  });
+
+  it("player: tile tap → action sheet → draft → lock-in emits ONE confirm_action", async () => {
+    // Feed up to grid_update (action window open, reachables live) so the
+    // interaction is deterministic; stepDelayMs 0 drains it immediately.
+    const feed = createMockFeed({ role: "player", roomCode: "DEMO01", stepDelayMs: 0 });
+    const gridIdx = feed.findIndex((entry) => entry.msg.type === "grid_update");
+    render(<GameScreen role="player" roomCode="DEMO01" mockStepDelayMs={0} mockFeed={feed.slice(0, gridIdx + 1)} />);
+
+    await waitFor(() => expect(screen.getByTestId("phase-badge").textContent).toBe("COLLECTING_ACTIONS"));
+    // grid_update applied: Aldric's token moved to (4,5)
+    expect(await screen.findByLabelText(/Tile 4,5.*Aldric/)).toBeTruthy();
+
+    // tap a reachable tile → sheet opens, Move enabled (walkable + reachable + window open)
+    fireEvent.click(screen.getByLabelText(/Tile 3,5: open floor/));
+    await screen.findByTestId("tile-action-sheet");
+    const move = screen.getByTestId("action-move") as HTMLButtonElement;
+    expect(move.disabled).toBe(false);
+    fireEvent.click(move);
+    await waitFor(() => expect(screen.queryByTestId("tile-action-sheet")).toBeNull());
+
+    // the draft accumulates move + text + quick action + whisper
+    expect(screen.getByTestId("lock-in-summary").textContent).toContain("Move → (3, 5)");
+    fireEvent.change(screen.getByTestId("action-text-input"), { target: { value: "I listen at the cellar door" } });
+    fireEvent.click(screen.getByTestId("quick-search_area"));
+    fireEvent.click(screen.getByTestId("whisper-toggle"));
+
+    const lockBtn = screen.getByTestId("lock-in-button") as HTMLButtonElement;
+    expect(lockBtn.disabled).toBe(false);
+    fireEvent.click(lockBtn);
+
+    // locked out for this turn; exactly ONE confirm_action on the wire
+    expect(screen.getByTestId("lock-in-button").textContent).toContain("Locked in ✓");
+    const sent = (window as unknown as { __mockSocket?: { sent: string[] } }).__mockSocket?.sent ?? [];
+    const frames = sent.map((frame) => JSON.parse(frame) as { type: string });
+    expect(frames.filter((frame) => frame.type === "confirm_action")).toHaveLength(1);
+    expect(frames.find((frame) => frame.type === "confirm_action")).toMatchObject({
+      move_to: { x: 3, y: 5 },
+      quick_action: "search_area",
+      text: "I listen at the cellar door",
+      is_whisper: true,
+    });
+  });
+
+  it("player: sheet gates Move on unreachable/wall tiles with visible hints", async () => {
+    const feed = createMockFeed({ role: "player", roomCode: "DEMO01", stepDelayMs: 0 });
+    const gridIdx = feed.findIndex((entry) => entry.msg.type === "grid_update");
+    render(<GameScreen role="player" roomCode="DEMO01" mockStepDelayMs={0} mockFeed={feed.slice(0, gridIdx + 1)} />);
+
+    await waitFor(() => expect(screen.getByTestId("phase-badge").textContent).toBe("COLLECTING_ACTIONS"));
+    await screen.findByLabelText(/Tile 1,1/);
+    fireEvent.click(screen.getByLabelText(/Tile 1,1/)); // wall, unrevealed, not reachable
+
+    const move = (await screen.findByTestId("action-move")) as HTMLButtonElement;
+    expect(move.disabled).toBe(true);
+    expect(move.textContent).toContain("A wall blocks this tile");
+    expect(screen.getByTestId("sheet-tile-summary").textContent).toContain("Unexplored");
+  });
+
+  it("host: grid stays display-only — no action bar, lock-in, or sheet", async () => {
+    render(<GameScreen role="host" roomCode="HOST01" mockStepDelayMs={0} />);
+    // the LOBBY snapshot already carries the title with grid=null; wait for the
+    // post-worldgen snapshot so the real grid is on screen.
+    await screen.findByTestId("grid-preview");
+
+    expect(screen.queryByTestId("action-input-bar")).toBeNull();
+    expect(screen.queryByTestId("lock-in")).toBeNull();
+    expect(screen.queryByTestId("tile-action-sheet")).toBeNull();
+
+    const grid = screen.getByTestId("grid-preview");
+    expect(grid.querySelectorAll('[aria-label^="Tile "]')).toHaveLength(64);
+    expect(grid.querySelectorAll("button[aria-label^='Tile ']")).toHaveLength(0);
   });
 });
