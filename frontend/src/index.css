@@ -1,1 +1,43 @@
 @import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+ * V6 screen animations (text-first v1: CSS only — no PixiJS, phase 2).
+ * ------------------------------------------------------------------------ */
+
+/* Backdrop crossfade (plan §11 host view): the incoming layer fades in over
+ * the previous one. Target opacity is 0.5 to match the layer's resting state. */
+@keyframes backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+.backdrop-fade-in {
+  animation: backdrop-fade-in 900ms ease-out both;
+}
+
+/* Pulsing Roll d20 overlay during ROLLING_DICE (plan §11 mobile controller). */
+@keyframes dice-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgb(245 158 11 / 0);
+  }
+}
+.dice-pulse {
+  animation: dice-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop-fade-in,
+  .dice-pulse {
+    animation: none;
+  }
+  .backdrop-fade-in {
+    opacity: 0.5;
+  }
+}

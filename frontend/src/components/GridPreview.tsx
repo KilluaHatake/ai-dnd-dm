@@ -1,8 +1,9 @@
 /**
- * GridPreview — minimal DOM/SVG-free grid render (v1 cut of plan §11).
+ * GridPreview — DOM grid render (v1 cut of plan §11; no PixiJS, text-first).
  * Fog of war (unrevealed tiles), walls, reachable-tile highlights, party +
- * visible-entity tokens, and latest delta badges. Touch/interaction wiring
- * (TileActionSheet) lands in V6; this proves the data path end to end.
+ * visible-entity tokens, and latest delta badges. When `onTileTap` is set,
+ * every tile becomes a ≥44px touch/keyboard button and taps route to the V6
+ * TileActionSheet; without it the grid is display-only (host TV view).
  */
 import type { DeltaBadge, GridSnapshot, PartyMemberHUD, Point } from "../types/protocol";
 
@@ -11,6 +12,10 @@ export interface GridPreviewProps {
   party: PartyMemberHUD[];
   reachableTiles: Point[];
   badges: DeltaBadge[];
+  /** When set, tiles become ≥44px buttons and taps route here (V6 action sheet). */
+  onTileTap?: (point: Point) => void;
+  /** Tile selected for the action sheet (highlight ring); null/undefined → none. */
+  selectedTile?: Point | null;
 }
 
 interface TokenMark {
@@ -20,7 +25,7 @@ interface TokenMark {
   hostile: boolean;
 }
 
-export function GridPreview({ grid, party, reachableTiles, badges }: GridPreviewProps) {
+export function GridPreview({ grid, party, reachableTiles, badges, onTileTap, selectedTile }: GridPreviewProps) {
   if (!grid) {
     return (
       <p
@@ -80,17 +85,13 @@ export function GridPreview({ grid, party, reachableTiles, badges }: GridPreview
       if (revealed && isReachable) surface += " bg-amber-400/10 outline outline-1 -outline-offset-1 outline-amber-400/50";
 
       const stateLabel = !revealed ? "unexplored" : walkable ? "open floor" : "wall";
-      cells.push(
-        <div
-          key={key}
-          aria-label={`Tile ${x},${y}: ${stateLabel}${token ? `, ${token.title}` : ""}`}
-          className={`relative flex aspect-square min-w-7 items-center justify-center ${surface}`}
-        >
+      const cellContent = (
+        <>
           {!revealed && <span className="text-[10px] text-zinc-700 select-none">?</span>}
           {token && (
             <span
               title={token.title}
-              className={`flex h-5 w-5 items-center justify-center text-[10px] font-bold text-zinc-950 ${
+              className={`flex h-6 w-6 items-center justify-center text-[11px] font-bold text-zinc-950 ${
                 token.hostile ? "rotate-45 rounded-[2px]" : "rounded-full"
               }`}
               style={{ backgroundColor: token.color }}
@@ -103,8 +104,36 @@ export function GridPreview({ grid, party, reachableTiles, badges }: GridPreview
               {cellBadges.map((b) => b.label).join(" ")}
             </span>
           )}
-        </div>,
+        </>
       );
+
+      const selected = selectedTile != null && selectedTile.x === x && selectedTile.y === y;
+      const tileClasses = `relative flex aspect-square min-w-11 items-center justify-center ${surface}${
+        selected ? " outline outline-2 -outline-offset-2 outline-amber-300" : ""
+      }`;
+      const tileLabel = `Tile ${x},${y}: ${stateLabel}${token ? `, ${token.title}` : ""}`;
+
+      if (onTileTap) {
+        cells.push(
+          <button
+            key={key}
+            type="button"
+            aria-label={tileLabel}
+            data-tile-x={x}
+            data-tile-y={y}
+            onClick={() => onTileTap({ x, y })}
+            className={`${tileClasses} cursor-pointer`}
+          >
+            {cellContent}
+          </button>,
+        );
+      } else {
+        cells.push(
+          <div key={key} aria-label={tileLabel} className={tileClasses}>
+            {cellContent}
+          </div>,
+        );
+      }
     }
   }
 
@@ -114,7 +143,7 @@ export function GridPreview({ grid, party, reachableTiles, badges }: GridPreview
         role="group"
         aria-label={`Battle grid ${width}×${height}`}
         className="grid gap-px rounded-md bg-zinc-800 p-px"
-        style={{ gridTemplateColumns: `repeat(${width}, minmax(1.75rem, 1fr))` }}
+        style={{ gridTemplateColumns: `repeat(${width}, minmax(2.75rem, 1fr))` }}
       >
         {cells}
       </div>
