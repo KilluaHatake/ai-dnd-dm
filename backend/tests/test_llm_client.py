@@ -376,6 +376,28 @@ async def test_effort_none_fallback_after_truncation_ladder() -> None:
 
 
 @pytest.mark.asyncio
+async def test_overlong_strings_truncated_deterministically() -> None:
+    # Live-verified: the model cannot count characters (verbose faction goals
+    # survive a repair round-trip). The client normalizes string_too_long
+    # violations deterministically and re-validates (probe §4.2) — no repair
+    # round-trip needed.
+    bundle = _fake_worldgen()
+    too_long = bundle.pass_0a.model_dump()
+    too_long["factions"][0]["goal"] = "x" * 400
+    fake = FakeStrata(chat_responses=[
+        chat_ok(json.dumps(too_long)),
+        chat_ok(bundle.pass_0b.model_dump_json()),
+        chat_ok(bundle.pass_0c.model_dump_json()),
+    ])
+    async with make_client(fake, content_conn=None, corpus_root="/nonexistent") as client:
+        result = await client.generate_worldgen(WorldGenContext(theme_prompt="gloom"))
+    assert len(fake.chat_bodies) == 3  # deterministic fix — no repair round-trip
+    goal = result.pass_0a.factions[0].goal
+    assert len(goal) <= 300
+    assert goal.startswith("xxx")
+
+
+@pytest.mark.asyncio
 async def test_503_single_retry_then_success() -> None:
     fake = FakeStrata(chat_responses=[httpx.Response(503, text="busy"),
                                       chat_ok(json.dumps(VALID_ADJUDICATION))])

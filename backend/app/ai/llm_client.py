@@ -184,11 +184,42 @@ def _parse_json(content: str) -> tuple[Any, str | None]:
         return None, "output was not parseable JSON"
 
 
+def _truncate_for_length_errors(value: Any, errors: list[dict[str, Any]]) -> tuple[Any, bool]:
+    """Deterministic schema repair for ``string_too_long`` violations: truncate
+    the flagged strings to their frozen ``max_length``. The model cannot count
+    characters reliably (live-verified: verbose faction goals survive a repair
+    round-trip), so the client normalizes — probe §4.2 “normalize model
+    formatting choices client-side”. The repaired value is STILL re-validated
+    against the frozen schema; nothing raw is trusted through."""
+    changed = False
+    for err in errors:
+        if err.get("type") != "string_too_long":
+            continue
+        max_len = (err.get("ctx") or {}).get("max_length")
+        loc = err.get("loc") or ()
+        if not isinstance(max_len, int) or not loc:
+            continue
+        node = value
+        try:
+            for part in loc[:-1]:
+                node = node[part]
+            last = loc[-1]
+            current = node[last]
+            if isinstance(current, str) and len(current) > max_len:
+                node[last] = current[:max_len].rstrip()
+                changed = True
+        except (KeyError, IndexError, TypeError):
+            continue
+    return value, changed
+
+
 def _validate_json(
     content: str, validator: type[BaseModel] | TypeAdapter[Any]
 ) -> tuple[BaseModel | None, str | None]:
     """Parse → validate against a frozen model. Returns (model, error_text).
-    Error text lists what failed so the repair retry can act on it."""
+    ``string_too_long`` violations get one deterministic truncation repair
+    (re-validated against the frozen schema); other errors become text the
+    repair retry can act on."""
     value, parse_error = _parse_json(content)
     if value is None:
         return None, parse_error
@@ -197,6 +228,14 @@ def _validate_json(
             return validator.validate_python(value), None
         return validator.model_validate(value), None
     except ValidationError as exc:
+        repaired, changed = _truncate_for_length_errors(value, exc.errors())
+        if changed:
+            try:
+                if isinstance(validator, TypeAdapter):
+                    return validator.validate_python(repaired), None
+                return validator.model_validate(repaired), None
+            except ValidationError as exc2:
+                exc = exc2
         lines = [f"{'.'.join(str(loc) for loc in e['loc']) or '(root)'}: {e['msg']}"
                  for e in exc.errors()[:12]]
         return None, "; ".join(lines)
