@@ -37,7 +37,7 @@ DATASWORN_PACK_PATHS: dict[str, str] = {
     "delve": "datasworn/delve/delve.json",
 }
 
-_USER_AGENT = "ai-dnd-dm/0.1 content-sync (local; plan §7)"
+_USER_AGENT = "ai-dnd-dm/0.1 content-sync (local; plan sec. 7)"
 
 
 class OracleRollError(Exception):
@@ -82,6 +82,9 @@ def parse_datasworn_collection(doc: Mapping[str, Any]) -> list[OracleTable]:
 
     Shape (rsek/datasworn compiled JSON):
     ``oracles → <group> → contents → <table> → rows[{min, max, text}]``.
+    Groups may also bundle ``collections`` (``oracle_collection`` objects with
+    their own ``contents`` — e.g. classic's Ask-the-Oracle columns and the
+    name generators); those are walked too, sharing the group's category.
     Tables with no usable rows are dropped (nothing to roll); ``category``
     comes from the group's display name.
     """
@@ -89,13 +92,10 @@ def parse_datasworn_collection(doc: Mapping[str, Any]) -> list[OracleTable]:
     oracles_root = doc.get("oracles") or {}
     if not isinstance(oracles_root, Mapping):
         return tables
-    for group_key, group in oracles_root.items():
-        if not isinstance(group, Mapping):
-            continue
-        category = str(group.get("name") or group_key)
-        contents = group.get("contents") or {}
+
+    def extract(contents: Any, category: str, id_prefix: str) -> None:
         if not isinstance(contents, Mapping):
-            continue
+            return
         for table_key, rollable in contents.items():
             if not isinstance(rollable, Mapping):
                 continue
@@ -123,12 +123,24 @@ def parse_datasworn_collection(doc: Mapping[str, Any]) -> list[OracleTable]:
                 continue
             tables.append(
                 OracleTable(
-                    id=str(rollable.get("_id") or f"{group_key}/{table_key}"),
+                    id=str(rollable.get("_id") or f"{id_prefix}/{table_key}"),
                     category=category,
                     name=str(rollable.get("name") or table_key),
                     entries=tuple(entries),
                 )
             )
+
+    for group_key, group in oracles_root.items():
+        if not isinstance(group, Mapping):
+            continue
+        category = str(group.get("name") or group_key)
+        extract(group.get("contents"), category, group_key)
+        # Nested collections (oracle_collection objects) carry their own contents.
+        collections = group.get("collections")
+        if isinstance(collections, Mapping):
+            for collection in collections.values():
+                if isinstance(collection, Mapping):
+                    extract(collection.get("contents"), category, group_key)
     return tables
 
 

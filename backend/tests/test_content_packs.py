@@ -382,6 +382,48 @@ class TestOracleLoader:
         ids = {t.id for t in self._tables()}
         assert "test/oracles/twist/hollow" not in ids
 
+    def test_parses_nested_collections(self):
+        """Real classic.json bundles oracle_collections under a group's
+        ``collections`` key (e.g. Ask-the-Oracle columns); those rollables
+        must be parsed too, sharing the group's category."""
+        doc = {
+            "oracles": {
+                "moves": {
+                    "name": "Moves",
+                    "contents": {
+                        "endure_harm": {
+                            "_id": "t/moves/endure_harm",
+                            "type": "oracle_rollable",
+                            "name": "Endure Harm",
+                            "rows": [{"min": 1, "max": 100, "text": "face it"}],
+                        }
+                    },
+                    "collections": {
+                        "ask_the_oracle": {
+                            "type": "oracle_collection",
+                            "name": "Ask the Oracle",
+                            "contents": {
+                                "almost_certain": {
+                                    "_id": "t/moves/ask_the_oracle/almost_certain",
+                                    "type": "oracle_rollable",
+                                    "name": "Almost Certain",
+                                    "rows": [
+                                        {"min": 1, "max": 10, "text": "No"},
+                                        {"min": 11, "max": 100, "text": "Yes"},
+                                    ],
+                                }
+                            },
+                        }
+                    },
+                }
+            }
+        }
+        tables = {t.id: t for t in oracles.parse_datasworn_collection(doc)}
+        assert "t/moves/endure_harm" in tables
+        nested = tables["t/moves/ask_the_oracle/almost_certain"]
+        assert nested.category == "Moves"
+        assert [(e.min_roll, e.max_roll, e.weight) for e in nested.entries] == [(1, 10, 10), (11, 100, 90)]
+
     def test_load_from_dir_finds_all_collections(self, tmp_path):
         # copy the sample into a dir alongside a second (delve-like) file
         (tmp_path / "classic.json").write_text(SAMPLE_DATASWORNS.read_text(encoding="utf-8"), encoding="utf-8")

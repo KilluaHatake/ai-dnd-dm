@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 OPEN5E_BASE = "https://api.open5e.com/v2/"
 #: SRD 5.1 (OGL) document key in the v2 API (v1's "wotc-srd" is gone).
 SRD_DOCUMENT_KEY = "srd-2014"
-USER_AGENT = "ai-dnd-dm/0.1 content-sync (local; plan §7)"
+USER_AGENT = "ai-dnd-dm/0.1 content-sync (local; plan sec. 7)"
 
 #: Statuses worth retrying (everything else fails fast).
 RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
